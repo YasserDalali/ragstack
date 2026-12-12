@@ -48,7 +48,9 @@ users(tenant_id, id)                         group_members(tenant_id, group_id, 
 documents(id, tenant_id, source_name, media_type, metadata jsonb, created_at, deleted_at)
 access_grants(document_id, principal_type user|group|everyone, principal_id)   -- deny by default
 chunks(id, document_id, idx, section_path text[], page, bbox jsonb, context, text, token_count,
-       metadata jsonb, embedding vector(D))   -- HNSW on embedding; BM25 on (context || ' ' || text)
+       metadata jsonb)                        -- BM25 on (context || ' ' || text)
+embedding_models(id, name, dimension, status building|active|retired)   -- which model made the vectors
+chunk_emb_<id>(chunk_id, embedding vector(D))   -- one table per model, HNSW on embedding
 queries(id, tenant_id, user_id, question, trace jsonb, created_at)    -- trace holds config + scores
 retrievals(query_id, chunk_id, rank)                     -- audit: who was shown what
 eval_runs(id, name, config jsonb, metrics jsonb, per_case jsonb, created_at)

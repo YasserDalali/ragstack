@@ -20,7 +20,7 @@ from ragstack.application.retrieval import QueryPlanner, RetrievalPipeline
 from ragstack.application.use_cases import Ask, IngestDocument, Search
 from ragstack.domain.ports import LLM, DocumentParser, Embedder, Reranker
 from ragstack.infrastructure.config.settings import Settings
-from ragstack.infrastructure.db.engine import make_pool, migrate
+from ragstack.infrastructure.db.engine import active_model_id, embedding_table, make_pool, migrate
 from ragstack.infrastructure.repositories.postgres import (
     PostgresAccess,
     PostgresAudit,
@@ -45,18 +45,27 @@ class Container:
     settings: Settings
     config: RetrievalConfig = field(default_factory=RetrievalConfig)
     pool: AsyncConnectionPool | None = None
+    model_id: int | None = None  # the active embedding model, set by start()
 
     async def start(self) -> None:
         if self.pool is None:
             self.pool = make_pool(self.settings.database_url)
         await self.pool.open()
-        applied = await migrate(self.pool, self.embedder.dimension)
+        applied = await migrate(self.pool, self.embedder.dimension, self.embedder.name)
         if applied:
             log.info("applied migrations: %s", applied)
+        self.model_id = await active_model_id(
+            self.pool, self.embedder
+        )  # refuses a model other than the vectors' own
 
     async def stop(self) -> None:
         if self.pool is not None:
             await self.pool.close()
+
+    @property
+    def embedding_table(self) -> str:
+        assert self.model_id is not None, "call Container.start() first"
+        return embedding_table(self.model_id)
 
     def _pool(self) -> AsyncConnectionPool:
         assert self.pool is not None, "call Container.start() first"
@@ -156,7 +165,7 @@ class Container:
     # ---- repositories --------------------------------------------------------------------
     @cached_property
     def documents(self) -> PostgresDocuments:
-        return PostgresDocuments(self._pool())
+        return PostgresDocuments(self._pool(), self.embedding_table)
 
     @cached_property
     def chunks(self) -> PostgresChunks:
@@ -176,7 +185,7 @@ class Container:
 
     @cached_property
     def index(self) -> PostgresHybridSearch:
-        return PostgresHybridSearch(self._pool(), self.embedder.dimension)
+        return PostgresHybridSearch(self._pool(), self.embedder.dimension, self.embedding_table)
 
     # ---- pipelines & use cases -----------------------------------------------------------
     @cached_property
@@ -218,7 +227,7 @@ class Container:
 
     def with_config(self, config: RetrievalConfig) -> Container:
         """A sibling container sharing pool and engines but with another retrieval config (for evals)."""
-        c = Container(self.settings, config, self.pool)
+        c = Container(self.settings, config, self.pool, self.model_id)
         for name in ("embedder", "reranker", "llm", "judge_llm", "parsers"):
             if name in self.__dict__:
                 c.__dict__[name] = self.__dict__[name]
