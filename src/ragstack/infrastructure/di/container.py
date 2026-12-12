@@ -20,7 +20,7 @@ from ragstack.application.retrieval import QueryPlanner, RetrievalPipeline
 from ragstack.application.use_cases import Ask, IngestDocument, Search
 from ragstack.domain.ports import LLM, DocumentParser, Embedder, Reranker
 from ragstack.infrastructure.config.settings import Settings
-from ragstack.infrastructure.db.engine import make_pool, migrate
+from ragstack.infrastructure.db.engine import active_model_id, make_pool, migrate
 from ragstack.infrastructure.repositories.postgres import (
     PostgresAccess,
     PostgresAudit,
@@ -50,9 +50,10 @@ class Container:
         if self.pool is None:
             self.pool = make_pool(self.settings.database_url)
         await self.pool.open()
-        applied = await migrate(self.pool, self.embedder.dimension)
+        applied = await migrate(self.pool, self.embedder.dimension, self.embedder.name)
         if applied:
             log.info("applied migrations: %s", applied)
+        await active_model_id(self.pool, self.embedder)  # refuses a model other than the vectors' own
 
     async def stop(self) -> None:
         if self.pool is not None:

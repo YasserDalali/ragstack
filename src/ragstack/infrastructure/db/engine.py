@@ -8,6 +8,9 @@ from pgvector.psycopg import register_vector_async
 from psycopg import AsyncConnection
 from psycopg_pool import AsyncConnectionPool
 
+from ragstack.domain.exceptions import EmbeddingModelMismatch
+from ragstack.domain.ports import Embedder
+
 MIGRATIONS = Path(__file__).parent / "migrations"
 
 
@@ -25,7 +28,7 @@ def make_pool(database_url: str, max_size: int = 10) -> AsyncConnectionPool:
     return AsyncConnectionPool(database_url, min_size=1, max_size=max_size, open=False, configure=_configure)
 
 
-async def migrate(pool: AsyncConnectionPool, dimension: int) -> list[str]:
+async def migrate(pool: AsyncConnectionPool, dimension: int, model: str) -> list[str]:
     applied: list[str] = []
     async with pool.connection() as conn:
         await conn.execute(
@@ -36,8 +39,22 @@ async def migrate(pool: AsyncConnectionPool, dimension: int) -> list[str]:
         for sql_file in sorted(MIGRATIONS.glob("*.sql")):
             if sql_file.name in done:
                 continue
-            await conn.execute(sql_file.read_text().replace("{DIM}", str(dimension)))  # type: ignore[arg-type,unused-ignore]
+            sql = sql_file.read_text().replace("{DIM}", str(dimension))
+            sql = sql.replace("{MODEL}", model.replace("'", "''"))
+            await conn.execute(sql)  # type: ignore[arg-type,unused-ignore]
             await conn.execute("INSERT INTO schema_migrations (name) VALUES (%s)", (sql_file.name,))
             applied.append(sql_file.name)
         await conn.commit()
     return applied
+
+
+async def active_model_id(pool: AsyncConnectionPool, embedder: Embedder) -> int:
+    """Id of the model that produced the stored vectors. Raises if the embedder is not that model."""
+    async with pool.connection() as conn:
+        cur = await conn.execute("SELECT id, name, dimension FROM embedding_models WHERE status = 'active'")
+        row = await cur.fetchone()
+    assert row is not None, "migration 0003 registers the first model"
+    model_id, name, dimension = row
+    if (name, dimension) != (embedder.name, embedder.dimension):
+        raise EmbeddingModelMismatch(name, dimension, embedder.name, embedder.dimension)
+    return int(model_id)
