@@ -7,7 +7,16 @@ from ragstack.domain.models import AccessGrant, Chunk, Document, EvalRun, Princi
 
 @runtime_checkable
 class DocumentRepository(Protocol):
-    async def add(self, document: Document, grants: list[AccessGrant]) -> None: ...
+    async def add_with_chunks(
+        self,
+        document: Document,
+        grants: list[AccessGrant],
+        chunks: list[Chunk],
+        embeddings: list[list[float]],
+    ) -> None:
+        """Saves the Document aggregate (document, grants, chunks) atomically: all of it or none of it."""
+        ...
+
     async def get(self, tenant_id: str, document_id: str) -> Document | None: ...
     async def list(self, tenant_id: str, limit: int = 100) -> list[Document]: ...
     async def soft_delete(self, tenant_id: str, document_id: str) -> bool: ...

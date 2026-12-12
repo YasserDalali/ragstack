@@ -14,7 +14,7 @@ log = logging.getLogger(__name__)
 
 
 class IngestionPipeline:
-    """parse → (contextualize) → embed → store, as one unit per document."""
+    """parse → (contextualize) → embed all → store document + chunks atomically."""
 
     def __init__(
         self,
@@ -72,7 +72,6 @@ class IngestionPipeline:
                 "%s ingested with an empty ACL: nobody can retrieve it (deny by default)",
                 parsed.source_name,
             )
-        await self.documents.add(document, grants)
 
         chunks = [
             Chunk(
@@ -82,8 +81,10 @@ class IngestionPipeline:
             )
             for d in drafts
         ]
+        # Embed first (slow, can fail), save last (one transaction): a failure leaves nothing behind.
+        vectors: list[list[float]] = []
         for start in range(0, len(chunks), self.batch_size):
             batch = chunks[start : start + self.batch_size]
-            vectors = await self.embedder.embed_documents([c.indexed_text for c in batch])
-            await self.chunks.add_many(batch, vectors)
+            vectors += await self.embedder.embed_documents([c.indexed_text for c in batch])
+        await self.documents.add_with_chunks(document, grants, chunks, vectors)
         return document, len(chunks)
