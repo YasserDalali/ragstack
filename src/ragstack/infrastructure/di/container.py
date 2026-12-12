@@ -47,16 +47,15 @@ class Container:
     pool: AsyncConnectionPool | None = None
     model_id: int | None = None  # the active embedding model, set by start()
 
-    async def start(self) -> None:
+    async def start(self, check_model: bool = True) -> None:
         if self.pool is None:
             self.pool = make_pool(self.settings.database_url)
         await self.pool.open()
         applied = await migrate(self.pool, self.embedder.dimension, self.embedder.name)
         if applied:
             log.info("applied migrations: %s", applied)
-        self.model_id = await active_model_id(
-            self.pool, self.embedder
-        )  # refuses a model other than the vectors' own
+        if check_model:  # refuses a model other than the stored vectors' own
+            self.model_id = await active_model_id(self.pool, self.embedder)
 
     async def stop(self) -> None:
         if self.pool is not None:

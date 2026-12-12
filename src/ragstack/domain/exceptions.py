@@ -24,5 +24,9 @@ class EmbeddingModelMismatch(RagstackError):
         )
 
 
+class EmbeddingModelNotReady(RagstackError):
+    pass
+
+
 class GenerationFailed(RagstackError):
     pass
