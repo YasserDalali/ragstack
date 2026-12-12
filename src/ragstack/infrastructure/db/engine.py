@@ -58,3 +58,8 @@ async def active_model_id(pool: AsyncConnectionPool, embedder: Embedder) -> int:
     if (name, dimension) != (embedder.name, embedder.dimension):
         raise EmbeddingModelMismatch(name, dimension, embedder.name, embedder.dimension)
     return int(model_id)
+
+
+def embedding_table(model_id: int) -> str:
+    """Name of the table holding one model's vectors. The id is an integer, so it is safe in SQL."""
+    return f"chunk_emb_{model_id}"

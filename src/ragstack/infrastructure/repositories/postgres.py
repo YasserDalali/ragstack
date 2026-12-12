@@ -34,7 +34,7 @@ def _chunk(row: dict[str, Any]) -> Chunk:
     )
 
 
-def _chunk_rows(chunks: list[Chunk], embeddings: list[list[float]]) -> list[tuple[Any, ...]]:
+def _chunk_rows(chunks: list[Chunk]) -> list[tuple[Any, ...]]:
     return [
         (
             c.id,
@@ -47,21 +47,21 @@ def _chunk_rows(chunks: list[Chunk], embeddings: list[list[float]]) -> list[tupl
             c.text,
             c.token_count,
             json.dumps(c.metadata),
-            e,
         )
-        for c, e in zip(chunks, embeddings, strict=True)
+        for c in chunks
     ]
 
 
 _INSERT_CHUNKS = (
-    "INSERT INTO chunks (id, document_id, idx, section_path, page, bbox, context, text, token_count, metadata, embedding) "
-    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)"
+    "INSERT INTO chunks (id, document_id, idx, section_path, page, bbox, context, text, token_count, metadata) "
+    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)"
 )
 
 
 class PostgresDocuments:
-    def __init__(self, pool: AsyncConnectionPool) -> None:
+    def __init__(self, pool: AsyncConnectionPool, embedding_table: str) -> None:
         self.pool = pool
+        self.embedding_table = embedding_table
 
     async def add_with_chunks(
         self,
@@ -70,7 +70,8 @@ class PostgresDocuments:
         chunks: list[Chunk],
         embeddings: list[list[float]],
     ) -> None:
-        rows = _chunk_rows(chunks, embeddings)  # fails before any write if lengths differ
+        rows = _chunk_rows(chunks)
+        vectors = list(zip((c.id for c in chunks), embeddings, strict=True))  # fails before any write
         async with self.pool.connection() as conn:  # one connection = one transaction
             await conn.execute(
                 "INSERT INTO documents (id, tenant_id, source_name, media_type, metadata, created_at) VALUES (%s,%s,%s,%s,%s,%s)",
@@ -90,6 +91,9 @@ class PostgresDocuments:
                 )
             async with conn.cursor() as cur:
                 await cur.executemany(_INSERT_CHUNKS, rows)
+                await cur.executemany(
+                    f"INSERT INTO {self.embedding_table} (chunk_id, embedding) VALUES (%s,%s)", vectors
+                )
 
     async def get(self, tenant_id: str, document_id: str) -> Document | None:
         async with self.pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
@@ -119,11 +123,6 @@ class PostgresDocuments:
 class PostgresChunks:
     def __init__(self, pool: AsyncConnectionPool) -> None:
         self.pool = pool
-
-    async def add_many(self, chunks: list[Chunk], embeddings: list[list[float]]) -> None:
-        rows = _chunk_rows(chunks, embeddings)
-        async with self.pool.connection() as conn, conn.cursor() as cur:
-            await cur.executemany(_INSERT_CHUNKS, rows)
 
     async def get_many(self, chunk_ids: list[str]) -> list[Chunk]:
         if not chunk_ids:

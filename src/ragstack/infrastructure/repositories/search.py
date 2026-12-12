@@ -28,11 +28,11 @@ WITH visible AS (
       )
 ),
 dense AS (
-    SELECT c.id, 1 - (c.embedding <=> %(qvec)s::vector) AS score,
-           row_number() OVER (ORDER BY c.embedding <=> %(qvec)s::vector) AS rank
-    FROM chunks c JOIN visible v ON v.id = c.document_id
+    SELECT c.id, 1 - (e.embedding <=> %(qvec)s::vector) AS score,
+           row_number() OVER (ORDER BY e.embedding <=> %(qvec)s::vector) AS rank
+    FROM __EMB__ e JOIN chunks c ON c.id = e.chunk_id JOIN visible v ON v.id = c.document_id
     WHERE %(dense_k)s > 0
-    ORDER BY c.embedding <=> %(qvec)s::vector
+    ORDER BY e.embedding <=> %(qvec)s::vector
     LIMIT %(dense_k)s
 ),
 -- BM25 over context + text (index chunks_bm25_idx). `|||` tokenizes the raw question and matches any
@@ -60,9 +60,10 @@ LEFT JOIN sparse s ON s.id = x.id
 
 
 class PostgresHybridSearch:
-    def __init__(self, pool: AsyncConnectionPool, dimension: int) -> None:
+    def __init__(self, pool: AsyncConnectionPool, dimension: int, embedding_table: str) -> None:
         self.pool = pool
         self.dimension = dimension
+        self.sql = _SQL.replace("__EMB__", embedding_table)
 
     async def search(
         self,
@@ -85,7 +86,7 @@ class PostgresHybridSearch:
             "sparse_k": sparse_k,
         }
         async with self.pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
-            await cur.execute(_SQL, params)
+            await cur.execute(self.sql, params)
             rows = await cur.fetchall()
         return [
             SearchHit(
