@@ -12,21 +12,10 @@ from psycopg_pool import AsyncConnectionPool
 from ragstack.domain.models import Principal
 from ragstack.domain.ports.search import SearchHit
 
-from .postgres import _chunk
+from .postgres import VISIBLE, _chunk
 
-_SQL = """
-WITH visible AS (
-    SELECT d.id, d.source_name
-    FROM documents d
-    WHERE d.tenant_id = %(tenant)s AND d.deleted_at IS NULL
-      AND EXISTS (
-          SELECT 1 FROM access_grants g
-          WHERE g.document_id = d.id
-            AND (   g.principal_type = 'everyone'
-                 OR (g.principal_type = 'user'  AND g.principal_id = %(user)s)
-                 OR (g.principal_type = 'group' AND g.principal_id = ANY(%(groups)s)))
-      )
-),
+_SQL = f"""
+WITH visible AS ({VISIBLE}),
 dense AS (
     SELECT c.id, 1 - (e.embedding <=> %(qvec)s::vector) AS score,
            row_number() OVER (ORDER BY e.embedding <=> %(qvec)s::vector) AS rank

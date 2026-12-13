@@ -60,3 +60,11 @@ async def test_sparse_matches_long_questions_with_missing_words(container, tenan
     )
     assert any(h.scores.sparse_rank is not None for h in hits)
     assert hits[0].source_name == "deployment-runbook.md"
+
+
+async def test_list_returns_only_visible_documents(container, tenant, seeded):
+    alice = await container.access.resolve(tenant, "alice")
+    listed = {d.source_name for d in await container.documents.list(alice)}
+    assert "deployment-runbook.md" in listed
+    assert "employee-handbook.md" in listed
+    assert "expense-approval-matrix.md" not in listed
