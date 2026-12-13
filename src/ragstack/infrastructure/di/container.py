@@ -114,6 +114,7 @@ class Container:
                 from ragstack.infrastructure.llm.anthropic import AnthropicLLM
 
                 return LlmReranker(AnthropicLLM(s.anthropic_api_key, s.rerank_model))
+            log.warning("no API key for reranker=llm, using the main LLM")
             return LlmReranker(self.llm)
         if s.reranker == "lexical":
             from ragstack.infrastructure.rerankers.lexical import LexicalReranker
