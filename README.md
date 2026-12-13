@@ -102,6 +102,8 @@ cp .env.example .env            # defaults: fastembed embeddings + reranker, no 
 make seed         # 4 users in 3 groups, 6 documents with ACLs (evals/corpus)
 uv run ragstack ask "Who approves an expense of 20,000 EUR?" --user bob
 uv run ragstack ask "Who approves an expense of 20,000 EUR?" --user alice     # refused: finance-only
+uv run ragstack access list <document-id>                                     # the grants on it
+uv run ragstack access grant <document-id> --user carol                       # change them, no re-ingest
 make eval         # every config in evals/configs over evals/golden → comparison table
 ```
 
