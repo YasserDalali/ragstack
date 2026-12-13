@@ -20,6 +20,9 @@ def database_url() -> Iterator[str]:
     if url:
         yield url
         return
+    # Ryuk (the reaper sidecar) mounts the Docker socket, which Docker Desktop on Linux refuses;
+    # the `with` block below already removes the container.
+    os.environ.setdefault("TESTCONTAINERS_RYUK_DISABLED", "true")
     try:
         from testcontainers.postgres import PostgresContainer
     except ImportError:  # pragma: no cover

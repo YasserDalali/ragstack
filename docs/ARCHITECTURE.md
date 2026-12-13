@@ -35,7 +35,7 @@ ask:     question ─query planner─▶ {rewritten, sub-queries, hyde?}
 |---|---|---|
 | `domain` | models (Document, Chunk, AccessGrant, Principal, RetrievedChunk, Answer, Citation, Trace, eval cases), ports (Embedder, Reranker, LLM, DocumentParser, repositories, SearchIndex), pure services (RRF fusion, citation parsing and reference checks, text normalisation) | stdlib, pydantic |
 | `application` | use cases (IngestDocument, Ask, Search, RunEval), pipeline stages (ingestion, retrieval, generation, agent loop), evaluation metrics and runner, `RetrievalConfig` | domain |
-| `infrastructure` | Postgres repositories + the hybrid search CTE, migrations, embedders (fastembed, OpenAI, hashing fake), rerankers (fastembed cross-encoder, Cohere, none), LLMs (Anthropic, OpenAI, scripted fake), docparse parser adapter, settings, DI container | application, domain |
+| `infrastructure` | Postgres repositories + the hybrid search CTE, migrations, embedders (fastembed, OpenAI, hashing fake), rerankers (fastembed cross-encoder, Cohere, none), LLMs (Anthropic, OpenAI, Google Gemini, scripted fake), docparse parser adapter, settings, DI container | application, domain |
 | `interfaces` | FastAPI routers + schemas + dependencies, Typer commands | application via container |
 
 ## 4. Data model (Postgres)
