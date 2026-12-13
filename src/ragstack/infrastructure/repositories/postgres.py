@@ -181,12 +181,21 @@ class PostgresAccess:
                 (grant.document_id, grant.principal_type.value, grant.principal_id),
             )
 
-    async def revoke(self, grant: AccessGrant) -> None:
+    async def revoke(self, grant: AccessGrant) -> bool:
         async with self.pool.connection() as conn:
-            await conn.execute(
+            cur = await conn.execute(
                 "DELETE FROM access_grants WHERE document_id=%s AND principal_type=%s AND principal_id=%s",
                 (grant.document_id, grant.principal_type.value, grant.principal_id),
             )
+            return cur.rowcount == 1
+
+    async def grants_for(self, document_id: str) -> list[AccessGrant]:
+        async with self.pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
+            await cur.execute(
+                "SELECT document_id, principal_type, principal_id FROM access_grants WHERE document_id=%s ORDER BY principal_type, principal_id",
+                (document_id,),
+            )
+            return [AccessGrant(**r) for r in await cur.fetchall()]
 
 
 class PostgresAudit:
