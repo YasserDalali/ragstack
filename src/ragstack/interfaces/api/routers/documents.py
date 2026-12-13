@@ -35,8 +35,9 @@ async def ingest(
 
 @router.get("", response_model=list[DocumentResponse])
 async def list_documents(c: ContainerDep, who: CallerDep) -> list[DocumentResponse]:
-    tenant, _ = who
-    return [DocumentResponse(**d.model_dump()) for d in await c.documents.list(tenant)]
+    tenant, user = who
+    principal = await c.access.resolve(tenant, user)
+    return [DocumentResponse(**d.model_dump()) for d in await c.documents.list(principal)]
 
 
 @router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)

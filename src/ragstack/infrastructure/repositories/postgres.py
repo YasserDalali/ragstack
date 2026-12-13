@@ -57,6 +57,15 @@ _INSERT_CHUNKS = (
     "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)"
 )
 
+VISIBLE = (
+    "SELECT d.id, d.source_name FROM documents d "
+    "WHERE d.tenant_id = %(tenant)s AND d.deleted_at IS NULL "
+    "AND EXISTS (SELECT 1 FROM access_grants g WHERE g.document_id = d.id "
+    "AND (g.principal_type = 'everyone' "
+    "OR (g.principal_type = 'user' AND g.principal_id = %(user)s) "
+    "OR (g.principal_type = 'group' AND g.principal_id = ANY(%(groups)s))))"
+)
+
 
 class PostgresDocuments:
     def __init__(self, pool: AsyncConnectionPool, embedding_table: str) -> None:
@@ -103,11 +112,17 @@ class PostgresDocuments:
             row = await cur.fetchone()
         return Document(**row) if row else None
 
-    async def list(self, tenant_id: str, limit: int = 100) -> list[Document]:
+    async def list(self, principal: Principal, limit: int = 100) -> list[Document]:
+        params = {
+            "tenant": principal.tenant_id,
+            "user": principal.user_id,
+            "groups": list(principal.group_ids),
+            "limit": limit,
+        }
         async with self.pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
             await cur.execute(
-                "SELECT * FROM documents WHERE tenant_id=%s AND deleted_at IS NULL ORDER BY created_at DESC LIMIT %s",
-                (tenant_id, limit),
+                f"SELECT d.* FROM documents d JOIN ({VISIBLE}) v ON v.id = d.id ORDER BY d.created_at DESC LIMIT %(limit)s",
+                params,
             )
             return [Document(**r) for r in await cur.fetchall()]
 
