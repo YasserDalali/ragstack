@@ -101,6 +101,8 @@ class Container:
             from ragstack.infrastructure.rerankers.cohere import CohereReranker
 
             return CohereReranker(s.cohere_api_key)
+        if s.reranker == "cohere":
+            log.warning("no API key for reranker=cohere, disabling reranking")
         if s.reranker == "fastembed":
             from ragstack.infrastructure.rerankers.fastembed import FastembedReranker
 
@@ -117,6 +119,8 @@ class Container:
             from ragstack.infrastructure.rerankers.lexical import LexicalReranker
 
             return LexicalReranker()
+        if s.reranker != "none" and s.reranker not in {"cohere", "fastembed", "llm", "lexical"}:
+            log.warning("unknown reranker %r, no reranker in use", s.reranker)
         return None
 
     @cached_property
@@ -145,6 +149,8 @@ class Container:
             from ragstack.infrastructure.llm.anthropic import AnthropicLLM
 
             return AnthropicLLM(s.anthropic_api_key, s.judge_model)
+        if s.judge_model:
+            log.warning("no API key for judge_model=%s, using the main LLM", s.judge_model)
         return self.llm
 
     @cached_property
