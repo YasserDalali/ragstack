@@ -21,6 +21,7 @@ from ragstack.application.use_cases import Ask, IngestDocument, Search
 from ragstack.domain.ports import LLM, DocumentParser, Embedder, Reranker
 from ragstack.infrastructure.config.settings import Settings
 from ragstack.infrastructure.db.engine import active_model_id, embedding_table, make_pool, migrate
+from ragstack.infrastructure.db.models import embedded_chunks
 from ragstack.infrastructure.repositories.postgres import (
     PostgresAccess,
     PostgresAudit,
@@ -56,6 +57,15 @@ class Container:
             log.info("applied migrations: %s", applied)
         if check_model:  # refuses a model other than the stored vectors' own
             self.model_id = await active_model_id(self.pool, self.embedder)
+            vectors, chunks = await embedded_chunks(self.pool, self.model_id)
+            if vectors < chunks:  # e.g. ingested by an API that was not restarted after a switch
+                log.warning(
+                    "%d of %d chunks have no vector from the active model %s, so dense search cannot find "
+                    "them. Run `ragstack models reembed` to fill them in.",
+                    chunks - vectors,
+                    chunks,
+                    self.embedder.name,
+                )
 
     async def stop(self) -> None:
         if self.pool is not None:
@@ -164,7 +174,8 @@ class Container:
     # ---- repositories --------------------------------------------------------------------
     @cached_property
     def documents(self) -> PostgresDocuments:
-        return PostgresDocuments(self._pool(), self.embedding_table)
+        assert self.model_id is not None, "call Container.start() first"
+        return PostgresDocuments(self._pool(), self.model_id)
 
     @cached_property
     def chunks(self) -> PostgresChunks:

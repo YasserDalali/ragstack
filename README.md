@@ -52,7 +52,7 @@ src/ragstack/
 ├── infrastructure/    db (schema, pool, migrations), repositories (Postgres + the hybrid CTE),
 │                      embeddings (fastembed, OpenAI, hashing), rerankers (fastembed, Cohere, lexical),
 │                      llm (Anthropic, OpenAI, scripted), parsers (docparse, text), di container
-└── interfaces/        FastAPI (documents, ask, search, health) · Typer CLI (ingest, ask, search, eval, user)
+└── interfaces/        FastAPI (documents, ask, search, health) · Typer CLI (ingest, ask, search, eval, user, models)
 ```
 
 Dependency rule: arrows point inward. The domain imports nothing from the project. Every engine
@@ -111,6 +111,58 @@ that answers from lexical overlap so the control flow stays testable offline.
 HTTP: `ragstack serve` → `POST /v1/documents` (multipart + `users`/`groups`/`everyone`),
 `POST /v1/ask`, `GET /v1/search?q=`, `GET /v1/documents/{id}/exposures`. Identity arrives as
 `X-User-Id` / `X-Tenant-Id` from whatever sits in front (gateway, SSO); groups never do.
+
+## Switching the embedding model
+
+The database records which model made its vectors, and each model keeps its vectors in its own table.
+Starting with another model configured is refused with `EmbeddingModelMismatch`. To change model
+without wiping the database, re-embed the stored chunks with `ragstack models`:
+
+```bash
+ragstack models list            # every model: id, status, name, and how many of the chunks it has embedded
+ragstack models reembed         # embed every chunk the configured model has no vector for yet
+ragstack models activate        # make the configured model the active one
+ragstack models drop <name>     # delete a retired model's vectors
+```
+
+1. Configure the new model in the shell that runs these commands (`RAGSTACK_EMBEDDER`, then
+   `RAGSTACK_FASTEMBED_MODEL`, or `RAGSTACK_OPENAI_EMBEDDING_MODEL` with
+   `RAGSTACK_EMBEDDING_DIMENSION`). Leave the running API on the old model.
+2. `ragstack models reembed` fills the new model's table from the stored `context` and `text`, so
+   it needs no original files. It commits per batch: if it stops, run it again and it resumes.
+   Search keeps using the old model the whole time.
+3. `ragstack models activate` blocks writes to `chunks`, checks that every chunk has a vector from
+   the new model, and switches. If documents were ingested since step 2 it refuses with
+   `EmbeddingModelNotReady` and changes nothing: run `reembed` again, then `activate`.
+4. Restart the API with the new model configured. Until then it still searches the old model's
+   vectors, and its ingests are refused with `EmbeddingModelSwitched` (nothing is saved) instead of
+   storing vectors the new model would never see.
+5. `ragstack models drop <old name>`, with the name as `models list` prints it, once you no longer
+   need a rollback. The active model cannot be dropped.
+
+Rollback, before the drop: configure the old model again, `reembed` (it embeds what was ingested
+since the switch), `activate`, restart the API.
+
+If startup logs that some chunks have no vector from the active model, run `ragstack models reembed`
+with the active model configured. It embeds only the missing ones and the model stays active.
+
+## Upgrading an existing database
+
+Migrations run on startup and with `ragstack migrate`. Two of them change how vectors are stored
+and have no down migration:
+
+- `0003_embedding_models` adopts the existing vectors as the model you have configured. It only
+  checks the dimension, and fails without changing anything if that differs.
+- `0004_chunk_embeddings` moves the vectors from `chunks.embedding` into `chunk_emb_1` and drops
+  the column.
+
+So before the first start of this version on a database created by an older one:
+
+1. Back it up: `pg_dump --format=custom --file=ragstack-before-upgrade.dump "$RAGSTACK_DATABASE_URL"`.
+2. Keep the embedder that created the stored vectors configured. A different model of the same
+   dimension would be recorded as their source and search would compare unrelated vectors.
+
+To go back, restore the dump with `pg_restore` and run the older version.
 
 ## Evaluation
 

@@ -1,6 +1,7 @@
 """Switching embedding models: build the new model's table, fill it, flip the active model, drop the old one.
 
-register_model -> reembed -> activate. Each step can be re-run; the old model keeps serving until activate."""
+register_model -> reembed -> activate. Each step can be re-run; the old model keeps serving until activate.
+Every chunk must have a vector from the active model: activate checks it, and reembed restores it."""
 
 from __future__ import annotations
 
@@ -14,7 +15,8 @@ from .engine import embedding_table
 
 
 async def register_model(pool: AsyncConnectionPool, name: str, dimension: int) -> int:
-    """Id of the model being built, creating its table. A retired model comes back for a rollback."""
+    """Id of the model to embed into, creating its table. A retired model comes back for a rollback.
+    The active model is returned as it is, so reembed can fill in the vectors it lacks."""
     async with pool.connection() as conn:
         cur = await conn.execute(
             "SELECT id, dimension, status FROM embedding_models WHERE name = %s", (name,)
@@ -22,11 +24,12 @@ async def register_model(pool: AsyncConnectionPool, name: str, dimension: int) -
         row = await cur.fetchone()
         if row is not None:
             model_id, stored_dim, status = row
-            if status == "active":
-                raise ValueError(f"{name} is already the active model")
             if stored_dim != dimension:
                 raise ValueError(f"{name} was registered with {stored_dim} dims, not {dimension}")
-            await conn.execute("UPDATE embedding_models SET status = 'building' WHERE id = %s", (model_id,))
+            if status != "active":
+                await conn.execute(
+                    "UPDATE embedding_models SET status = 'building' WHERE id = %s", (model_id,)
+                )
             return int(model_id)
         cur = await conn.execute(
             "INSERT INTO embedding_models (name, dimension, status) VALUES (%s, %s, 'building') RETURNING id",
@@ -68,6 +71,18 @@ async def reembed(pool: AsyncConnectionPool, embedder: Embedder, model_id: int, 
             f"CREATE INDEX IF NOT EXISTS {table}_hnsw ON {table} USING hnsw (embedding vector_cosine_ops)"
         )
     return total
+
+
+async def embedded_chunks(pool: AsyncConnectionPool, model_id: int) -> tuple[int, int]:
+    """(chunks the model has a vector for, all chunks). A vector is deleted with its chunk, so the
+    difference is what reembed still has to fill."""
+    async with pool.connection() as conn:
+        cur = await conn.execute(
+            f"SELECT (SELECT count(*) FROM {embedding_table(model_id)}), (SELECT count(*) FROM chunks)"
+        )
+        row = await cur.fetchone()
+    assert row is not None, "two counts always come back as one row"
+    return int(row[0]), int(row[1])
 
 
 async def activate(pool: AsyncConnectionPool, model_id: int) -> None:

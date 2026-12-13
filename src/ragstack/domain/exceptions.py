@@ -28,5 +28,13 @@ class EmbeddingModelNotReady(RagstackError):
     pass
 
 
+class EmbeddingModelSwitched(RagstackError):
+    def __init__(self) -> None:
+        super().__init__(
+            "the embedding model was switched after this process started, so it can no longer ingest "
+            "and nothing was saved. Restart it with the active model configured."
+        )
+
+
 class GenerationFailed(RagstackError):
     pass

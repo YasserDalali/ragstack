@@ -1,14 +1,15 @@
 """Switch the embedding model: configure the new one, `reembed`, `activate`, restart the API, `drop` the old.
 
 These commands run with the NEW model configured (RAGSTACK_FASTEMBED_MODEL and friends), so they start
-without the check that the configured model is the active one."""
+without the check that the configured model is the active one. `reembed` also runs with the ACTIVE model
+configured, to fill in vectors it lacks."""
 
 from __future__ import annotations
 
 import typer
 
 from ragstack.infrastructure.db.models import activate as activate_model
-from ragstack.infrastructure.db.models import drop_model, model_id_by_name, register_model
+from ragstack.infrastructure.db.models import drop_model, embedded_chunks, model_id_by_name, register_model
 from ragstack.infrastructure.db.models import reembed as reembed_model
 
 from ._common import run
@@ -18,28 +19,32 @@ app = typer.Typer(help="Switch the embedding model without downtime.", no_args_i
 
 @app.command("list")
 def list_models() -> None:
-    """Show every registered model and its status."""
+    """Show every registered model, its status and how many of the chunks it has embedded."""
 
     async def go(c):  # type: ignore[no-untyped-def]
         async with c.pool.connection() as conn:
             cur = await conn.execute("SELECT id, name, dimension, status FROM embedding_models ORDER BY id")
-            for model_id, name, dimension, status in await cur.fetchall():
-                typer.echo(f"{model_id}  {status:<9} {name} ({dimension} dims)")
+            registered = await cur.fetchall()
+        for model_id, name, dimension, status in registered:
+            vectors, chunks = await embedded_chunks(c.pool, model_id)
+            typer.echo(f"{model_id}  {status:<9} {name} ({dimension} dims)  {vectors}/{chunks} vectors")
 
     run(go, check_model=False)
 
 
 @app.command()
 def reembed(batch_size: int = typer.Option(64), verbose: bool = typer.Option(False, "-v")) -> None:
-    """Embed every chunk with the CONFIGURED model into its own table. Safe to re-run; search keeps using
-    the active model until `activate`."""
+    """Embed every chunk the CONFIGURED model has no vector for into its own table. Safe to re-run; search
+    keeps using the active model until `activate`. With the active model configured, it fills its gaps."""
 
     async def go(c):  # type: ignore[no-untyped-def]
         model_id = await register_model(c.pool, c.embedder.name, c.embedder.dimension)
         n = await reembed_model(c.pool, c.embedder, model_id, batch_size)
-        typer.echo(
-            f"✓ {c.embedder.name}: embedded {n} chunks (model {model_id}). Next: ragstack models activate"
-        )
+        async with c.pool.connection() as conn:
+            cur = await conn.execute("SELECT status FROM embedding_models WHERE id = %s", (model_id,))
+            (status,) = await cur.fetchone()
+        then = "Search uses it already." if status == "active" else "Next: ragstack models activate"
+        typer.echo(f"✓ {c.embedder.name}: embedded {n} chunks (model {model_id}). {then}")
 
     run(go, verbose=verbose, check_model=False)
 
