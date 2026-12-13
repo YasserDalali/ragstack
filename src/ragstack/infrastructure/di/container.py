@@ -74,17 +74,25 @@ class Container:
     @cached_property
     def embedder(self) -> Embedder:
         s = self.settings
+        embedder: Embedder
         if s.embedder == "openai" and s.openai_api_key:
             from ragstack.infrastructure.embeddings.openai import OpenAiEmbedder
 
-            return OpenAiEmbedder(s.openai_api_key, s.openai_embedding_model, s.embedding_dimension)
-        if s.embedder == "fastembed":
+            embedder = OpenAiEmbedder(s.openai_api_key, s.openai_embedding_model, s.embedding_dimension)
+        elif s.embedder == "fastembed":
             from ragstack.infrastructure.embeddings.fastembed import FastembedEmbedder
 
-            return FastembedEmbedder(s.fastembed_model)
-        from ragstack.infrastructure.embeddings.hashing import HashingEmbedder
+            embedder = FastembedEmbedder(s.fastembed_model)
+        else:
+            from ragstack.infrastructure.embeddings.hashing import HashingEmbedder
 
-        return HashingEmbedder(s.embedding_dimension)
+            if s.embedder not in {"hashing", "openai", "fastembed"}:
+                log.warning("unknown embedder %r, falling back to HashingEmbedder", s.embedder)
+            elif s.embedder != "hashing":
+                log.warning("no API key for embedder=%s, falling back to HashingEmbedder", s.embedder)
+            embedder = HashingEmbedder(s.embedding_dimension)
+        log.info("embedder: %s (requested %s, %d dims)", embedder.name, s.embedder, embedder.dimension)
+        return embedder
 
     @cached_property
     def reranker(self) -> Reranker | None:
