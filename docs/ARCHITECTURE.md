@@ -94,7 +94,23 @@ generation:      {model: claude-sonnet-5-5, refuse_below: 0.35, max_citations: 8
 `ragstack eval --config evals/configs/*.yaml` runs every config over the golden set and writes a
 markdown comparison table; the README table is generated from it, never typed by hand.
 
-## 7. Non-goals (v0.1)
+## 7. Graph retrieval (HippoRAG 2, opt-in)
 
-Streaming answers, UI, multi-vector/ColPali, knowledge-graph retrieval, Redis cache, OpenTelemetry
+`graph.enabled: true` swaps the `SearchIndex` for `GraphSearchIndex`, which wraps hybrid search; nothing
+downstream changes. Indexing adds an OpenIE step per chunk (two LLM calls) and stores facts, phrases and
+synonym edges (`0005_graph.sql`). Retrieval: top facts, an LLM filter, seed weights, Personalized PageRank,
+ranked chunks (paper arXiv 2502.14802, defaults in `GraphConfig`).
+
+The ACL rule: a fact belongs to one chunk and is visible exactly when its chunk is. Every read in
+`PostgresGraph` starts from the same `visible` CTE as hybrid search (`VISIBLE_CTE`), so the facts, the phrase
+and mention counts, the edge weights and the synonym edges PageRank walks are the user's own subgraph, not
+a global graph filtered afterwards. Phrases merge by identity only; synonym edges are stored without an
+ACL and used only when both ends are visible. Known limits: the subgraph is loaded per query (fine for
+thousands of chunks, not millions); a synonym neighbour list may be filled by phrases a user cannot see, so
+a low-access user can have fewer synonym edges than a graph built only from their documents; vectors are
+tied to the active embedding model, so switching models means re-indexing the graph.
+
+## 8. Non-goals (v0.1)
+
+Streaming answers, UI, multi-vector/ColPali, Redis cache, OpenTelemetry
 export. Each has a port or a config slot ready; none is built until a measurement asks for it.

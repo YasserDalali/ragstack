@@ -9,6 +9,7 @@ from ragstack.domain.ports import ChunkRepository, DocumentParser, DocumentRepos
 from ragstack.domain.services import estimate_tokens
 
 from .contextualizer import Contextualizer
+from .graph_indexer import GraphIndexer
 
 log = logging.getLogger(__name__)
 
@@ -25,6 +26,7 @@ class IngestionPipeline:
         contextualizer: Contextualizer | None = None,
         config: ChunkingConfig | None = None,
         batch_size: int = 64,
+        graph: GraphIndexer | None = None,
     ) -> None:
         self._by_suffix = {s: p for p in parsers for s in p.suffixes}
         self.embedder = embedder
@@ -33,6 +35,7 @@ class IngestionPipeline:
         self.contextualizer = contextualizer
         self.config = config or ChunkingConfig()
         self.batch_size = batch_size
+        self.graph = graph
 
     @property
     def supported_suffixes(self) -> frozenset[str]:
@@ -86,5 +89,11 @@ class IngestionPipeline:
         for start in range(0, len(chunks), self.batch_size):
             batch = chunks[start : start + self.batch_size]
             vectors += await self.embedder.embed_documents([c.indexed_text for c in batch])
+        facts = await self.graph.prepare(tenant_id, chunks) if self.graph is not None else None
         await self.documents.add_with_chunks(document, grants, chunks, vectors)
+        if self.graph is not None and facts is not None:
+            try:  # the document is already stored; without a graph its chunks are found by dense search
+                await self.graph.save(tenant_id, facts)
+            except Exception:
+                log.exception("graph indexing failed for %s; chunks stay searchable without it", document.id)
         return document, len(chunks)

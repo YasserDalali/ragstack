@@ -1,4 +1,5 @@
 from .embedder import Embedder
+from .graph import FactHit, GraphBatch, GraphStore, IndexedFact, SubGraph, Triple
 from .llm import LLM, ChatMessage, Completion
 from .parser import DocumentParser, ParsedDocument
 from .repositories import (
@@ -22,8 +23,14 @@ __all__ = [
     "DocumentRepository",
     "Embedder",
     "EvalRepository",
+    "FactHit",
+    "GraphBatch",
+    "GraphStore",
+    "IndexedFact",
     "ParsedDocument",
     "Reranker",
     "SearchHit",
     "SearchIndex",
+    "SubGraph",
+    "Triple",
 ]

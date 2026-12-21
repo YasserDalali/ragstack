@@ -15,13 +15,14 @@ from ragstack.application.config import RetrievalConfig
 from ragstack.application.evaluation import EvalRunner
 from ragstack.application.evaluation.judge import Judge
 from ragstack.application.generation import EvidenceGrader, GroundedAnswerer
-from ragstack.application.ingestion import Contextualizer, IngestionPipeline
-from ragstack.application.retrieval import QueryPlanner, RetrievalPipeline
+from ragstack.application.ingestion import Contextualizer, GraphIndexer, IngestionPipeline, OpenIE
+from ragstack.application.retrieval import GraphSearchIndex, QueryPlanner, RetrievalPipeline
 from ragstack.application.use_cases import Ask, IngestDocument, Search
-from ragstack.domain.ports import LLM, DocumentParser, Embedder, Reranker
+from ragstack.domain.ports import LLM, DocumentParser, Embedder, Reranker, SearchIndex
 from ragstack.infrastructure.config.settings import Settings
 from ragstack.infrastructure.db.engine import active_model_id, embedding_table, make_pool, migrate
 from ragstack.infrastructure.db.models import embedded_chunks
+from ragstack.infrastructure.repositories.graph import PostgresGraph
 from ragstack.infrastructure.repositories.postgres import (
     PostgresAccess,
     PostgresAudit,
@@ -194,15 +195,32 @@ class Container:
         return PostgresEvals(self._pool())
 
     @cached_property
-    def index(self) -> PostgresHybridSearch:
+    def graph_store(self) -> PostgresGraph:
+        g = self.config.graph
+        return PostgresGraph(self._pool(), g.synonym_threshold, g.synonym_k)
+
+    @cached_property
+    def hybrid(self) -> PostgresHybridSearch:
         return PostgresHybridSearch(self._pool(), self.embedder.dimension, self.embedding_table)
+
+    @cached_property
+    def index(self) -> SearchIndex:
+        """Hybrid search, or HippoRAG 2 over it when `graph.enabled`."""
+        if self.config.graph.enabled:
+            return GraphSearchIndex(self.hybrid, self.graph_store, self.llm, self.config.graph)
+        return self.hybrid
 
     # ---- pipelines & use cases -----------------------------------------------------------
     @cached_property
     def ingestion(self) -> IngestionPipeline:
         ctx = Contextualizer(self.llm) if self.config.chunking.contextual else None
+        graph = (
+            GraphIndexer(OpenIE(self.llm), self.embedder, self.graph_store)
+            if self.config.graph.enabled
+            else None
+        )
         return IngestionPipeline(
-            self.parsers, self.embedder, self.documents, self.chunks, ctx, self.config.chunking
+            self.parsers, self.embedder, self.documents, self.chunks, ctx, self.config.chunking, graph=graph
         )
 
     @cached_property
