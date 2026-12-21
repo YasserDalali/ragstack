@@ -46,7 +46,7 @@ Rejected: one prepare script per dataset (copies the ACL logic five times). Reje
 - Each passage is one ragstack document, named `<passage-id>.md`, as in BEIR.
 - Each passage gets one of four groups (`g1` to `g4`) or `everyone`, chosen by a fixed seed. `--public-share` sets the share of `everyone` passages. Default: 0.4.
 - The corpus is written into one folder per audience, so seeding runs one `ingest` command per group.
-- Users: `all-access` (member of every group), `g1` to `g4` (one group each) and `public` (no groups).
+- Users: `all-access` (member of every group), `user-g1` to `user-g4` (one group each) and `user-public` (no groups). Groups are `g1` to `g4`.
 - The seed, the share and the group count are written to the output folder with the data.
 
 ## Golden cases
@@ -87,6 +87,6 @@ Nothing writes this file yet. The graph adapters or ingest will write it later.
 
 ## Open items, to check while building
 
-- Where each dataset's 1,000-query slice and corpus can be downloaded, its size and its license. If a set cannot be fetched, the loader fails with a clear message, and we tell the user.
+- Source: the Hugging Face dataset `osunlp/HippoRAG_2` (`resolve/` URLs, because `raw/` returns a Git LFS pointer for some files). NQ is the file `nq_rear`. Corpus files are `{title, text}` lists. Its licence is not stated on the dataset card. The MuSiQue question file's shape was not readable when the plan was written, so a task verifies it against the real file.
 - Whether the HippoRAG 2 slices are the right source, so numbers line up with its Tables 2 and 3.
 - Whether `ragstack ingest` handles 6,000 to 12,000 small files per run at acceptable speed.
