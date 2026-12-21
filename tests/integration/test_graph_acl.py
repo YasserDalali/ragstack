@@ -89,3 +89,29 @@ async def test_facts_phrases_and_edges_are_cut_to_the_visible_chunks(graph_conta
 async def test_deleting_the_document_removes_the_hop_immediately(graph_container, tenant, world):
     assert await graph_container.documents.soft_delete(tenant, world["hr"])
     assert all("Paris" not in t for t in await texts(graph_container, tenant, "carol"))
+
+
+async def test_two_new_synonymous_phrases_in_one_batch_store_one_edge(graph_container, tenant, world):
+    """Regression: each new phrase finds the other, and one upsert must not propose the pair twice."""
+    from ragstack.domain.ports import GraphBatch, IndexedFact, Triple
+    from ragstack.domain.services.graph import phrase_id
+
+    c = graph_container
+    [vec] = await c.embedder.embed_documents(["quartz"])
+    a, b = phrase_id(tenant, "Quartz Ltd"), phrase_id(tenant, "QUARTZ Limited")
+    async with c.graph_store.pool.connection() as conn:
+        row = await (
+            await conn.execute("SELECT id FROM chunks WHERE document_id = %s", (world["public"],))
+        ).fetchone()
+    batch = GraphBatch(
+        [IndexedFact(row[0], Triple("Quartz Ltd", "is", "QUARTZ Limited"), a, b, vec)],
+        {a: ("Quartz Ltd", vec), b: ("QUARTZ Limited", vec)},
+    )
+    await c.graph_store.add(tenant, batch)
+    async with c.graph_store.pool.connection() as conn:
+        n = await (
+            await conn.execute(
+                "SELECT count(*) FROM graph_synonyms WHERE a = %s OR b = %s", (min(a, b), min(a, b))
+            )
+        ).fetchone()
+    assert n[0] == 1

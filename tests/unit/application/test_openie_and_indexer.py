@@ -83,3 +83,15 @@ async def test_indexer_saves_nothing_when_there_are_no_facts():
     batch = await indexer.prepare("t", [Chunk(id="c", document_id="d", index=0, text="t")])
     await indexer.save("t", batch)
     assert store.added == []
+
+
+async def test_openie_accepts_two_json_objects_in_one_reply():
+    """Seen with Haiku: the entity list and the triples come back as two objects, one after the other."""
+    both = '{"named_entities": ["Jonas Weber"]}\n\n{"triples": [["Jonas Weber", "leads", "Project Atlas"]]}'
+    triples = await OpenIE(ScriptLLM(both, both)).extract("Jonas Weber leads Project Atlas.")
+    assert [(t.subject, t.object) for t in triples] == [("Jonas Weber", "Project Atlas")]
+
+
+async def test_openie_accepts_prose_around_the_json():
+    reply = 'Here you go:\n```json\n{"triples": [["A", "r", "B"]]}\n```\nHope that helps.'
+    assert len(await OpenIE(ScriptLLM("x", reply)).extract("A r B.")) == 1

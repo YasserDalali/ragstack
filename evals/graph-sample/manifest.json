@@ -1,0 +1,186 @@
+{
+  "tenant": "graph-sample",
+  "source": "MuSiQue (CC BY 4.0) with the seeded ACL layer of evals/multihop",
+  "users": [
+    {
+      "id": "all-access",
+      "groups": [
+        "g1",
+        "g2",
+        "g3",
+        "g4"
+      ],
+      "label": "all-access"
+    },
+    {
+      "id": "user-g1",
+      "groups": [
+        "g1"
+      ],
+      "label": "user-g1"
+    },
+    {
+      "id": "user-g2",
+      "groups": [
+        "g2"
+      ],
+      "label": "user-g2"
+    },
+    {
+      "id": "user-g3",
+      "groups": [
+        "g3"
+      ],
+      "label": "user-g3"
+    },
+    {
+      "id": "user-public",
+      "groups": [],
+      "label": "user-public"
+    }
+  ],
+  "docs": [
+    {
+      "file": "corpus/everyone/musique-00044.md",
+      "everyone": true
+    },
+    {
+      "file": "corpus/everyone/musique-00402.md",
+      "everyone": true
+    },
+    {
+      "file": "corpus/everyone/musique-00911.md",
+      "everyone": true
+    },
+    {
+      "file": "corpus/everyone/musique-01715.md",
+      "everyone": true
+    },
+    {
+      "file": "corpus/everyone/musique-02016.md",
+      "everyone": true
+    },
+    {
+      "file": "corpus/everyone/musique-02216.md",
+      "everyone": true
+    },
+    {
+      "file": "corpus/everyone/musique-04478.md",
+      "everyone": true
+    },
+    {
+      "file": "corpus/everyone/musique-04827.md",
+      "everyone": true
+    },
+    {
+      "file": "corpus/everyone/musique-06446.md",
+      "everyone": true
+    },
+    {
+      "file": "corpus/g1/musique-01709.md",
+      "groups": [
+        "g1"
+      ]
+    },
+    {
+      "file": "corpus/g1/musique-06438.md",
+      "groups": [
+        "g1"
+      ]
+    },
+    {
+      "file": "corpus/g1/musique-10890.md",
+      "groups": [
+        "g1"
+      ]
+    },
+    {
+      "file": "corpus/g2/musique-00870.md",
+      "groups": [
+        "g2"
+      ]
+    },
+    {
+      "file": "corpus/g2/musique-02020.md",
+      "groups": [
+        "g2"
+      ]
+    },
+    {
+      "file": "corpus/g2/musique-02026.md",
+      "groups": [
+        "g2"
+      ]
+    },
+    {
+      "file": "corpus/g2/musique-03987.md",
+      "groups": [
+        "g2"
+      ]
+    },
+    {
+      "file": "corpus/g3/musique-00059.md",
+      "groups": [
+        "g3"
+      ]
+    },
+    {
+      "file": "corpus/g3/musique-00221.md",
+      "groups": [
+        "g3"
+      ]
+    },
+    {
+      "file": "corpus/g3/musique-00673.md",
+      "groups": [
+        "g3"
+      ]
+    },
+    {
+      "file": "corpus/g3/musique-02208.md",
+      "groups": [
+        "g3"
+      ]
+    },
+    {
+      "file": "corpus/g3/musique-04482.md",
+      "groups": [
+        "g3"
+      ]
+    },
+    {
+      "file": "corpus/g3/musique-07051.md",
+      "groups": [
+        "g3"
+      ]
+    },
+    {
+      "file": "corpus/g4/musique-06911.md",
+      "groups": [
+        "g4"
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "text": "What county is Erik Hort's birthplace a part of?",
+      "note": "Answer: Rockland County. Needs musique-00044 (everyone), musique-00059 (g3). Locked for user-g1."
+    },
+    {
+      "text": "Who is the child of the Victim of Romance performer?",
+      "note": "Answer: Chynna Phillips. Needs musique-01709 (g1), musique-01715 (everyone). Locked for user-g3."
+    },
+    {
+      "text": "When did the Battle at Choo Hoey's birthplace end?",
+      "note": "Answer: 15 February 1942. Needs musique-04478 (everyone), musique-04482 (g3). Locked for user-g2."
+    },
+    {
+      "text": "Who is the grandmother of Philippe, Duke of Orléans?",
+      "note": "Answer: Marie de' Medici. Needs musique-02020 (g2), musique-02026 (g2). Locked for user-g1."
+    },
+    {
+      "text": "Who is the child of the first person who gave in person state of the union?",
+      "note": "Answer: Jessie Woodrow Wilson. Needs musique-02208 (g3), musique-02216 (everyone), musique-00673 (g3). Locked for user-g2."
+    }
+  ]
+}

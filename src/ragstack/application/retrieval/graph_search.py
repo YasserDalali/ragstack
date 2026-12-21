@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import json
 import logging
+from typing import Any
 
 from ragstack.application.config import GraphConfig
 from ragstack.application.ingestion.openie import json_object
+from ragstack.application.observer import Observer, usage
 from ragstack.domain.models import Principal
 from ragstack.domain.ports import LLM, ChatMessage, FactHit, GraphStore, SearchHit, SearchIndex
 from ragstack.domain.services.graph import (
@@ -24,6 +26,7 @@ from ragstack.domain.services.graph import (
 
 log = logging.getLogger(__name__)
 
+
 _FILTER_SYSTEM = (
     "You are a filter in a question-answering system. Select the facts that are relevant to the question, "
     "keeping facts that could be one step of a multi-hop chain. "
@@ -32,6 +35,19 @@ _FILTER_SYSTEM = (
     'If no facts are relevant, return {{"fact": []}}. '
     "You must only use facts from the candidate list and not generate new facts."
 )
+
+
+def _fact(h: FactHit) -> dict[str, Any]:
+    t = h.triple
+    return {
+        "s": t.subject,
+        "p": t.predicate,
+        "o": t.object,
+        "score": h.score,
+        "chunk": h.chunk_id,
+        "s_id": h.subject_id,
+        "o_id": h.object_id,
+    }
 
 
 def _key(s: str, p: str, o: str) -> tuple[str, str, str]:
@@ -44,6 +60,7 @@ class FactFilter:
     def __init__(self, llm: LLM, config: GraphConfig) -> None:
         self.llm = llm
         self.config = config
+        self.usage: dict[str, Any] = {}  # tokens and cost of the last call
 
     async def keep(self, question: str, hits: list[FactHit]) -> list[FactHit]:
         if not hits:
@@ -58,6 +75,7 @@ class FactFilter:
             ],
             max_tokens=512,
         )
+        self.usage = usage(reply)
         rows = json_object(reply.text).get("fact", [])
         wanted = {
             _key(*(str(x) for x in r))
@@ -69,8 +87,16 @@ class FactFilter:
 
 
 class GraphSearchIndex:
-    def __init__(self, base: SearchIndex, store: GraphStore, llm: LLM, config: GraphConfig) -> None:
+    def __init__(
+        self,
+        base: SearchIndex,
+        store: GraphStore,
+        llm: LLM,
+        config: GraphConfig,
+        observer: Observer | None = None,
+    ) -> None:
         self.base = base
+        self.observer = observer
         self.store = store
         self.filter = FactFilter(llm, config)
         self.config = config
@@ -85,10 +111,15 @@ class GraphSearchIndex:
     ) -> list[SearchHit]:
         if query_vector is None:
             return await self.base.search(principal, query_text, None, dense_k, sparse_k)
+        self._emit("query", text=query_text, user=principal.user_id)
         dense = await self.base.search(principal, query_text, query_vector, dense_k, 0)
+        self._emit("dense", hits=[{"chunk": h.chunk.id, "score": h.dense_score} for h in dense])
         facts = await self.store.top_facts(principal, query_vector, self.config.linking_top_k)
+        self._emit("facts", candidates=[_fact(h) for h in facts])
         kept = await self.filter.keep(query_text, facts)
+        self._emit("filter", kept=[_fact(h) for h in kept], **self.filter.usage)
         if not kept:
+            self._emit("fallback", reason="no fact survived the filter; returning dense results")
             return dense
 
         sub = await self.store.subgraph(principal)
@@ -104,7 +135,17 @@ class GraphSearchIndex:
                 self.config.passage_weight,
             )
         )
-        scores = personalized_pagerank(graph_edges(sub), reset, self.config.damping)
+        edges = graph_edges(sub)
+        self._emit(
+            "subgraph",
+            chunks=sorted({c for c, _ in sub.mentions}),
+            phrases=sorted({p for _, p in sub.mentions}),
+            edges=len(edges),
+        )
+        self._emit("seeds", weights=reset)
+        scores = personalized_pagerank(edges, reset, self.config.damping)
+        top = sorted(scores.items(), key=lambda kv: kv[1], reverse=True)[:60]
+        self._emit("ppr", scores=dict(top), nodes=len(scores), edges=len(edges))
 
         chunk_ids = {c for c, _ in sub.mentions} | {h.chunk.id for h in dense}
         ranked = sorted((c for c in chunk_ids if c in scores), key=lambda c: scores[c], reverse=True)[
@@ -125,4 +166,21 @@ class GraphSearchIndex:
                         sparse_score=None,
                     )
                 )
+        self._emit(
+            "result",
+            chunks=[
+                {
+                    "chunk": h.chunk.id,
+                    "rank": h.dense_rank,
+                    "score": h.dense_score,
+                    "source": h.source_name,
+                    "text": h.chunk.text[:200],
+                }
+                for h in hits
+            ],
+        )
         return hits
+
+    def _emit(self, step: str, **payload: Any) -> None:
+        if self.observer is not None:
+            self.observer(step, payload)

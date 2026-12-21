@@ -12,6 +12,7 @@ app.command("eval")(evaluate.evaluate)
 app.command()(users.user)
 app.command()(serve.serve)
 app.command()(serve.migrate)
+app.command()(serve.viz)
 app.add_typer(models.app, name="models")
 
 if __name__ == "__main__":

@@ -1,0 +1,710 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>HippoRAG 2 lab</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{
+  --bg:#F2F2F7;--card:#fff;--ink:#000;--ink2:#3C3C43;--mut:#6C6C70;--sep:#E5E5EA;--sep2:#C6C6C8;--fill:#E3E3E8;
+  --blue:#007AFF;--blue-bg:#007AFF1A;--amber:#FF9500;--yellow:#FFCC00;--green:#34C759;--purple:#AF52DE;--red:#FF3B30;
+  --orange-ink:#B25E00;--green-ink:#1B7F37;--red-ink:#C4271C;--blue-ink:#0060DF;
+  --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 var(--font);-webkit-font-smoothing:antialiased;height:100vh;display:flex;flex-direction:column;overflow:hidden}
+button,input,textarea,select{font:inherit;color:inherit}
+:focus-visible{outline:3px solid #007AFF66;outline-offset:1px}
+/* controls: tinted by default, filled for the one primary action (figure vs ground) */
+button{background:var(--blue-bg);color:var(--blue);border:0;border-radius:10px;padding:9px 14px;min-height:36px;font-weight:500;cursor:pointer;transition:background .15s,transform .1s}
+button:hover:not(:disabled){background:#007AFF2E}button:active:not(:disabled){transform:scale(.98)}
+button:disabled{opacity:.4;cursor:default}
+button.primary{background:var(--blue);color:#fff;font-weight:600;min-height:44px}
+button.primary:hover:not(:disabled){background:#0A84FF}
+button.danger{background:#FF3B301A;color:var(--red-ink)}
+textarea{width:100%;background:var(--card);border:0;border-radius:12px;padding:12px 14px;resize:vertical;min-height:72px;box-shadow:inset 0 0 0 .5px var(--sep2)}
+textarea:focus{outline:none;box-shadow:inset 0 0 0 2px var(--blue)}
+input[type=checkbox]{accent-color:var(--blue);width:16px;height:16px;vertical-align:-3px;margin-right:4px}
+header{display:flex;align-items:center;gap:14px;padding:10px 16px;background:#F9F9F9E6;backdrop-filter:blur(20px);border-bottom:.5px solid var(--sep2)}
+header h1{font-size:17px;margin:0;font-weight:700;letter-spacing:-.01em;white-space:nowrap}
+.chips{display:flex;gap:6px;flex-wrap:wrap;flex:1}
+.chip{font-size:12px;background:var(--fill);border-radius:99px;padding:3px 10px;color:var(--mut)}
+.chip b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+#app{flex:1;display:grid;grid-template-columns:340px 1fr 440px;min-height:0}
+.col{overflow:auto;min-height:0}
+#left{padding:16px 16px 24px}
+#right{display:flex;flex-direction:column;padding:12px 16px 0}
+/* section header: iOS grouped-list footnote caps; numbers give a left-to-right flow (continuity) */
+h2{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--mut);margin:0 0 8px 4px;display:flex;align-items:center;gap:8px}
+h2 .n{background:var(--blue);color:#fff;border-radius:99px;width:20px;height:20px;display:inline-grid;place-items:center;font-size:11px;letter-spacing:0;font-weight:700}
+section{margin-bottom:24px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.row>button{flex:1}
+/* grouped inset lists: one rounded region per group, hairlines between rows (common region + proximity) */
+#docs,.persona,#presets{background:var(--card);border-radius:12px;overflow:hidden;margin-bottom:10px}
+#docs{max-height:290px;overflow:auto}
+.doc,.persona label,.preset{display:flex;gap:10px;align-items:center;padding:10px 14px;min-height:44px;border-bottom:.5px solid var(--sep);font-size:14px}
+.doc:last-child,.persona label:last-child,.preset:last-child{border-bottom:0}
+.doc .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--sep2);flex:none}.dot.on{background:var(--green)}
+.badge{font-size:11px;border-radius:6px;padding:1px 7px;font-weight:600}
+.badge.pub{color:var(--green-ink);background:#34C7591F}.badge.grp{color:var(--orange-ink);background:#FF95001F}
+.persona{display:flex;flex-direction:column}
+.persona label{cursor:pointer;transition:background .12s}
+.persona label:hover{background:#F2F2F7}
+.persona label.sel{font-weight:600}
+.persona label.sel::after{content:"\2713";color:var(--blue);margin-left:auto;font-weight:700}
+.persona input{position:absolute;opacity:0;pointer-events:none}
+.persona label{position:relative}.persona label:has(input:focus-visible){outline:3px solid #007AFF66;outline-offset:-3px}
+.preset{width:100%;text-align:left;border-radius:0;background:transparent;color:var(--ink);font-weight:400;flex-direction:column;align-items:flex-start;gap:2px;padding:10px 14px;margin:0}
+.preset:hover:not(:disabled){background:#F2F2F7}
+.preset.sel{background:#007AFF14}.preset.sel:hover{background:#007AFF1F}
+.preset small{display:block;color:var(--mut);font-size:12px}
+.m{color:var(--mut);font-size:12px}
+.prog{height:6px;background:var(--fill);border-radius:99px;overflow:hidden;margin:10px 0 8px}
+.prog i{display:block;height:100%;width:0;background:var(--green);transition:width .3s}
+#center{display:flex;flex-direction:column;min-width:0;padding:12px 0 16px}
+#bar{display:flex;gap:8px;align-items:center;padding:0 4px 10px;flex-wrap:wrap}
+@keyframes pulse{50%{opacity:.55}}
+#stage{position:relative;flex:1;min-height:0;background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 0 0 .5px var(--sep2)}
+svg{width:100%;height:100%;display:block;cursor:grab}
+svg text{paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round}
+#info{position:absolute;left:14px;top:12px;font-size:12px;color:var(--mut);pointer-events:none}
+#legend{position:absolute;left:12px;bottom:12px;font-size:12px;color:var(--mut);background:#FFFFFFD9;backdrop-filter:blur(12px);padding:8px 12px;border-radius:12px;line-height:1.8;pointer-events:none;box-shadow:0 0 0 .5px var(--sep2)}
+.sw{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px;vertical-align:-1px}
+#tip{position:absolute;display:none;width:310px;max-height:70%;overflow:hidden;background:#FFFFFFF2;backdrop-filter:blur(20px);border-radius:14px;padding:12px 14px;font-size:13px;pointer-events:none;box-shadow:0 8px 30px #0003,0 0 0 .5px var(--sep2);z-index:5}
+#tip h5{margin:1px 0 4px;font-size:15px;font-weight:600}#tip .k{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--mut);margin:10px 0 3px}#tip .k:first-child{margin-top:0}
+#tip .tx{margin:6px 0;color:var(--ink2);display:-webkit-box;-webkit-line-clamp:7;-webkit-box-orient:vertical;overflow:hidden}
+#tip .f2{padding:2px 0 2px 8px;border-left:2px solid var(--sep2);margin:2px 0;color:var(--ink2)}#tip .rl{margin-top:6px}
+/* tabs as an iOS segmented control */
+#tabs{display:flex;background:var(--fill);border-radius:9px;padding:2px;margin-bottom:12px;flex:none}
+#tabs button{flex:1;background:none;border-radius:7px;padding:6px 2px;min-height:30px;color:var(--ink);font-size:12.5px;font-weight:500;white-space:nowrap}
+#tabs button:hover:not(:disabled){background:#0000000D}
+#tabs button.on{background:#fff;box-shadow:0 1px 3px #0002,0 0 0 .5px #0000000A;font-weight:600}
+#tabs .ok{color:var(--green-ink)}#tabs .no{color:var(--red-ink)}
+#panes{flex:1;overflow:auto;padding:0 0 16px}
+.pane{display:none}.pane.on{display:block}
+.card{border-radius:12px;padding:12px 14px;margin-bottom:10px;background:var(--card);animation:in .22s;box-shadow:0 0 0 .5px #0000000F}
+.card.hl{box-shadow:0 0 0 2px var(--blue)}
+@keyframes in{from{opacity:0;transform:translateY(5px)}}
+.card h4{margin:0 0 6px;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--mut);display:flex;justify-content:space-between;gap:8px}
+.card h4 span:last-child{font-variant-numeric:tabular-nums;color:var(--ink2);font-weight:500}
+.f{font-size:13.5px;padding:2px 0}.f b{color:var(--orange-ink);font-weight:600}.kept .f b,.f.kept b{color:var(--green-ink)}
+.tag{display:inline-block;background:var(--bg);border-radius:6px;padding:1px 8px;margin:0 4px 4px 0;font-size:12px}
+.err{color:var(--red-ink)}.good{color:var(--green-ink)}
+.big{font-size:32px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.1;letter-spacing:-.02em}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
+.kpi{border-radius:12px;padding:10px 12px;background:var(--card);box-shadow:0 0 0 .5px #0000000F}
+.kpi div:first-child{font-size:21px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.bar{display:grid;grid-template-columns:96px 1fr 58px;gap:8px;align-items:center;font-size:12px;margin:4px 0}
+.bar i{display:block;height:8px;border-radius:99px;background:var(--blue)}.bar i.llm{background:var(--purple)}
+.bar span:last-child{text-align:right;font-variant-numeric:tabular-nums;color:var(--mut)}
+table{width:100%;border-collapse:collapse;font-size:12.5px}th,td{text-align:left;padding:6px 5px;border-bottom:.5px solid var(--sep)}
+th{color:var(--mut);font-weight:500}td.r,th.r{text-align:right;font-variant-numeric:tabular-nums}
+.chk{display:grid;grid-template-columns:22px 1fr;gap:6px;padding:8px 0;border-bottom:.5px solid var(--sep)}
+.chk:last-child{border-bottom:0}
+.verdict{border-radius:14px;padding:14px;margin-bottom:10px}
+.verdict.ok{background:#34C7591F}.verdict.no{background:#FF3B301A}
+.cite{background:var(--blue-bg);color:var(--blue-ink);border-radius:6px;padding:0 6px;font-size:12px;font-weight:600}
+.wh{border-left:3px solid var(--red);padding-left:10px;margin:8px 0}
+.empty{color:var(--mut);padding:28px 14px;text-align:center}
+.go{cursor:pointer;border-radius:6px;transition:background .12s}.go:hover{background:var(--blue-bg)}
+.go.btn{display:inline-block;margin-top:8px;padding:6px 12px;background:var(--blue-bg);color:var(--blue-ink);border-radius:8px;font-size:13px;font-weight:500}
+.go.btn:hover{background:#007AFF2E}
+#toast{position:absolute;left:50%;bottom:64px;transform:translateX(-50%);background:#FFF;color:var(--red-ink);border-radius:12px;padding:8px 14px;font-size:13px;display:none;z-index:6;box-shadow:0 6px 24px #0003}
+#focusbar{position:absolute;right:12px;top:10px;display:none;gap:8px;align-items:center;background:#FFFFFFE6;backdrop-filter:blur(12px);border-radius:12px;padding:4px 6px 4px 12px;font-size:12.5px;box-shadow:0 2px 10px #0002,0 0 0 .5px var(--sep2)}
+::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:#0003;border-radius:99px;border:3px solid transparent;background-clip:content-box}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+#bar{justify-content:flex-end}
+#mid{display:flex;gap:10px;flex:1;min-height:0}
+#rail{width:148px;flex:none;overflow:auto;padding:2px 0 8px 4px}
+#steps{list-style:none;margin:0;padding:0}
+.step{position:relative;display:flex;gap:9px;align-items:flex-start;padding:0 0 12px;cursor:default;color:var(--mut)}
+.step .d{flex:none;width:22px;height:22px;border-radius:50%;background:var(--fill);color:var(--mut);display:grid;place-items:center;font-size:11px;font-weight:700;font-style:normal;position:relative;z-index:1;transition:background .2s,box-shadow .2s}
+.step:not(:last-child)::before{content:"";position:absolute;left:10px;top:22px;bottom:0;width:2px;background:var(--sep2)}
+.step.done:not(:last-child)::before{background:var(--blue)}
+.step .l{font-size:13px;line-height:22px;font-weight:500}
+.step .l small{display:block;line-height:1.1;font-size:11px;color:var(--mut);font-variant-numeric:tabular-nums}
+.step.done{cursor:pointer;color:var(--ink)}.step.done .d{background:#fff;color:var(--blue);box-shadow:inset 0 0 0 2px var(--blue)}
+.step.done:hover .l{color:var(--blue)}
+.step.cur .d{background:var(--blue);color:#fff;box-shadow:0 0 0 4px #007AFF33}.step.cur .l{font-weight:600}
+.step.run .d{background:var(--amber);color:#fff;animation:pulse 1s infinite}.step.run{color:var(--orange-ink)}
+.step.bad .d{background:var(--red);color:#fff}
+@media (max-width:1180px){#rail{width:34px}.step .l{display:none}}
+#docs{background:none;border-radius:0;max-height:360px;overflow:auto;margin-bottom:10px}
+.grp{margin-bottom:10px}
+.gh{display:flex;align-items:center;gap:8px;padding:0 4px 5px;cursor:pointer;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+.gh .gt{flex:1;color:var(--ink2)}.gh .m{text-transform:none;letter-spacing:0;font-weight:400}
+.gb{background:var(--card);border-radius:12px;overflow:hidden}
+svg circle,svg rect{cursor:grab}svg.moving,svg.moving *{cursor:grabbing!important}
+#tt{position:fixed;display:none;max-width:270px;background:#1C1C1EEB;color:#fff;border-radius:10px;padding:8px 11px;font-size:12.5px;line-height:1.35;z-index:50;pointer-events:none;box-shadow:0 6px 20px #0004}
+.doc.lock{opacity:.42}
+#left{padding:16px 16px 0;display:flex;flex-direction:column}
+#left>section{flex:none}
+#dock{position:sticky;bottom:0;margin:auto -16px 0;padding:18px 16px 14px;background:linear-gradient(#F2F2F700,#F2F2F7 30%);display:flex;gap:8px;z-index:3}
+#dock button{flex:1}#dock #btnAsk{flex:2}
+.persona label{min-height:40px;padding-top:6px;padding-bottom:6px}.persona label .m{margin-left:auto}
+.preset{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:40px}
+.fold{cursor:pointer;user-select:none;white-space:nowrap}.fold .sum{margin-left:auto;text-transform:none;letter-spacing:0;font-weight:400}
+.fold .chev{transition:transform .2s}.fold.shut .chev{transform:rotate(-90deg)}
+.doc .nm{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.25}
+.gh{min-height:36px}input[type=checkbox]{width:18px;height:18px}
+label.m{display:inline-flex;align-items:center;min-height:32px;gap:2px}
+#tabs button{min-height:34px}
+.raw{text-transform:none;letter-spacing:0}
+button.armed{background:var(--red);color:#fff}
+#focusbar{white-space:nowrap}#legend{max-width:calc(100% - 24px)}
+@media (max-width:1280px){#app{grid-template-columns:300px 1fr 370px}}
+@media (max-width:1000px){body{height:auto;overflow:auto}#app{display:block}.col{overflow:visible}#center{height:82vh;min-height:560px}#right{padding-bottom:16px}#dock{position:static;margin:0;padding:10px 0 16px;background:none}}
+</style></head><body>
+<header>
+  <h1>HippoRAG 2 lab</h1>
+  <div class="chips" id="chips"></div>
+  <span class="m" id="tenant"></span>
+</header>
+<div id="app">
+  <aside id="left" class="col">
+    <section>
+      <h2 class="fold" id="corpusH" tabindex="0" role="button" aria-expanded="true" data-tip="Show or hide the corpus and indexing controls."><span class="n">1</span>Corpus and index<span class="sum m" id="corpusSum"></span><span class="chev">▾</span></h2>
+      <div id="corpusBody"><div id="docs"></div>
+      <div class="row">
+        <button class="primary" id="btnIndex" data-tip="Index the documents in the ticked groups. Documents that are already indexed are skipped.">Index sample</button>
+        <button class="danger" id="btnReset" data-tip="Delete everything indexed for this sample so you can start again.">Reset</button>
+      </div>
+      <div class="prog"><i id="prog"></i></div>
+      <div class="m" id="idxNote">Indexing runs OpenIE on each document, embeds the facts, and links near-synonym entities.</div></div>
+    </section>
+    <section>
+      <h2><span class="n">2</span>Ask as</h2>
+      <div class="persona" id="persona"></div>
+    </section>
+    <section>
+      <h2><span class="n">3</span>Question</h2>
+      <div id="presets"></div>
+      <textarea id="q" placeholder="Ask a multi-hop question"></textarea>
+      <div class="row" style="margin:6px 0">
+        <label class="m" data-tip="After retrieval, the LLM writes a cited answer from the top documents. Untick for retrieval only, which is faster and free."><input type="checkbox" id="optAnswer" checked> Write an answer</label>
+        <label class="m" data-tip="Also run the same question as an unrestricted reader who can see every document, then list which top documents the ACL withheld from you. It never changes your own result."><input type="checkbox" id="optCompare" checked> Show what the ACL withheld</label>
+      </div>
+    </section>
+  <div id="dock"><button class="primary" id="btnAsk" data-tip="Run the question once, as the user picked in step 2. Retrieval only sees what that user may read.">Ask</button><button id="btnAll" data-tip="Ask as every user in step 2, one after another, and keep each user's own run so you can compare who gets what.">All users</button></div>
+  </aside>
+
+  <main id="center" class="col">
+    <div id="bar">
+      <label class="m" data-tip="Also draw the entities and documents this user may not read, faded with a dashed outline, so you can see what the ACL hides."><input type="checkbox" id="ghosts"> show what this user cannot see</label>
+      <button id="btnFit" disabled data-tip="Zoom out to fit the whole graph and show everything again.">Fit view</button>
+      <button id="btnReplay" disabled data-tip="Step through the retrieval steps of the last question again.">Replay</button>
+    </div>
+    <div id="mid"><nav id="rail"><ol id="steps"></ol></nav>
+    <div id="stage">
+      <div id="info"></div>
+      <div id="focusbar"><span id="focusTxt"></span><button id="btnClear">Show all</button></div><div id="toast"></div>
+      <svg id="svg"><g id="vp"><g id="gE"></g><g id="gN"></g></g></svg>
+      <div id="tip"></div>
+      <div id="legend">
+        <span class="sw" style="background:var(--blue)"></span>entity
+        <span class="sw" style="background:var(--amber);border-radius:2px;margin-left:8px"></span>document
+        <span class="sw" style="background:none;border:1.5px dashed var(--red);margin-left:8px"></span>hidden from this user<br>
+        ring: <span style="color:var(--orange-ink)">candidate fact</span> · <span style="color:var(--green-ink)">kept</span> ·
+        <span style="color:var(--purple)">PageRank seed</span> · <span style="color:var(--red-ink)">returned</span> · size = PageRank mass
+      </div>
+    </div></div>
+  </main>
+
+  <aside id="right" class="col">
+    <div id="tabs"></div>
+    <div id="panes">
+      <div class="pane" id="p-index"></div>
+      <div class="pane" id="p-steps"></div>
+      <div class="pane" id="p-answer"></div>
+      <div class="pane" id="p-metrics"></div>
+      <div class="pane" id="p-audit"></div>
+    </div>
+  </aside>
+</div>
+<script>
+const $=id=>document.getElementById(id),NS='http://www.w3.org/2000/svg';
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const ms=n=>n==null?'':n>=1000?(n/1000).toFixed(2)+' s':Math.round(n)+' ms';
+const usd=n=>n?'$'+(n<.01?n.toFixed(5):n.toFixed(4)):'n/a';
+const get=p=>fetch(p).then(r=>r.json());
+const el=(t,a={},p)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);p&&p.appendChild(e);return e};
+
+const T=n=>(S.titleOf&&S.titleOf[n])||n;
+let S={runs:{},sample:null,user:null,nodes:[],edges:[],byId:{},run:null,history:[],busy:false,tab:'steps'};
+const PIPE=[['query','Query'],['dense','Dense'],['facts','Fact match'],['filter','LLM filter'],['subgraph','Subgraph'],
+  ['seeds','Seeds'],['ppr','PageRank'],['result','Documents'],['grade','Grade'],['answer','Answer'],['audit','Audit']];
+const LLM_STEPS=new Set(['filter','grade','answer']);
+
+/* ---------- state, chips, corpus ---------- */
+const userObj=()=>(S.sample?.users||[]).find(u=>u.id==S.user);
+/* May the selected user read a document with this access label ("everyone" or "group:g1")? */
+const readable=a=>a=='everyone'||!!userObj()?.groups.includes(a.replace('group:',''));
+const aclOf=name=>(S.sample?.docs||[]).find(d=>d.name==name)?.acl||'everyone';
+/* Before any live indexing run in this page there is no log, so show what the selected user can read of the index. */
+function indexSummary(){
+  const P=$('p-index');if(!S.state||P.querySelector('.card[data-acl]'))return;
+  const ds=S.state.docs.filter(d=>d.indexed&&(readable(d.acl)||$('ghosts').checked)),facts=ds.reduce((a,d)=>a+d.facts,0);
+  P.innerHTML=ds.length?`<div class="card"><h4><span>What <span class="raw">${esc(S.user)}</span> can see of the index</span><span></span></h4><div class="m">${ds.length} of ${S.state.documents} documents, ${facts} facts. Press Index sample to watch indexing run live.</div></div>`+
+    ds.map(d=>`<div class="card go" data-label="${esc(d.title||d.name)}"><h4><span>${esc(d.title||d.name)}</span><span>${d.facts} facts</span></h4><div class="m">who can read it: <b>${esc(d.acl)}</b></div></div>`).join(''):empty('index');
+}
+function filterIndexLog(){indexSummary();document.querySelectorAll('#p-index .card[data-acl]').forEach(c=>c.style.display=readable(c.dataset.acl)||$('ghosts').checked?'':'none')}
+const groupTitle=a=>a=='everyone'?'Everyone':'Group '+a.replace('group:','');
+const groupHint=a=>a=='everyone'?'Readable by every user, even one with no groups.':'Readable only by members of '+a.replace('group:','')+'.';
+function updateIndexBtn(){const n=(S.state?.docs||[]).filter(d=>S.sel&&S.sel.has(d.acl)&&!d.indexed).length;
+  $('btnIndex').textContent=!S.sel||!S.sel.size?'Tick a group':n?`Index ${n} document${n==1?'':'s'}`:'All indexed';
+  if(!S.busy)$('btnIndex').disabled=!S.sel||!S.sel.size||!n}
+function setState(st){
+  S.state=st;
+  $('chips').innerHTML=[['documents','documents'],['facts','facts'],['phrases','entities'],['synonyms','synonym relationships'],['users','users']]
+    .map(([k,l])=>`<span class="chip"><b>${st[k]}</b> ${l}</span>`).join('');
+  const by={};st.docs.forEach(d=>(by[d.acl]=by[d.acl]||[]).push(d));
+  const keys=Object.keys(by).sort((x,y)=>x=='everyone'?-1:y=='everyone'?1:x.localeCompare(y));
+  if(!S.sel)S.sel=new Set(keys);
+  const row=d=>`<div class="doc ${d.indexed?'go':''} ${readable(d.acl)||$('ghosts').checked?'':'lock'}" data-label="${esc(d.title||d.name)}"><span class="dot ${d.indexed?'on':''}"></span><span class="nm" title="${esc(d.name)}">${esc(d.title||d.name)}</span>
+    <span class="badge ${d.acl.includes('everyone')?'pub':'grp'}" title="${esc(d.acl)}">${d.acl=='everyone'?'all':esc(d.acl.replace('group:',''))}</span><span class="m">${!readable(d.acl)&&!$('ghosts').checked?'no access':d.indexed?d.facts+' facts':'-'}</span></div>`;
+  $('docs').innerHTML=keys.map(a=>{const ds=by[a],n=ds.filter(d=>d.indexed).length;
+    return `<div class="grp"><label class="gh" data-tip="${esc(groupHint(a))} Tick it to include this group when you press Index."><input type="checkbox" data-acl="${esc(a)}" ${S.sel.has(a)?'checked':''}><span class="gt">${esc(groupTitle(a))}</span><span class="m">${n}/${ds.length} indexed</span></label><div class="gb">${ds.map(row).join('')}</div></div>`}).join('');
+  updateIndexBtn();
+  $('corpusSum').textContent=`${st.docs.filter(d=>d.indexed).length}/${st.docs.length} indexed`;
+  const done=st.docs.filter(d=>d.indexed).length;$('prog').style.width=(100*done/st.docs.length)+'%';
+}
+async function boot(){
+  const s=await get('/api/sample');S.sample=s;S.titleOf=Object.fromEntries(s.docs.map(d=>[d.name,d.title]));$('tenant').textContent='tenant: '+s.tenant;
+  S.user=(s.users[1]||s.users[0]).id;
+  $('persona').innerHTML=s.users.map(u=>`<label data-u="${esc(u.id)}"><input type="radio" name="u" value="${esc(u.id)}"><b>${esc(u.id)}</b><span class="m">${u.groups.length?u.groups.map(esc).join(', '):'public only'}</span></label>`).join('');
+  $('persona').onclick=e=>{const l=e.target.closest('label');if(l&&l.dataset.u!==S.user){S.user=l.dataset.u;markPersona();setFocus(null);$('ghosts').checked=false;loadGraph().then(restoreUser)}};
+  $('presets').innerHTML=s.questions.map((q,i)=>`<button class="preset" data-i="${i}" data-tip="${esc(q.note)}">${esc(q.text)}</button>`).join('');
+  $('presets').onclick=e=>{const b=e.target.closest('.preset');if(b){$('q').value=s.questions[b.dataset.i].text;[...$('presets').children].forEach(c=>c.classList.toggle('sel',c===b))}};
+  $('q').value=s.questions[0]?.text||'';$('presets').children[0]?.classList.add('sel');
+  $('docs').onchange=e=>{const c=e.target.closest('input[data-acl]');if(c){c.checked?S.sel.add(c.dataset.acl):S.sel.delete(c.dataset.acl);updateIndexBtn()}};
+  setState(s.state);if(s.state.facts>0&&s.state.docs.every(d=>d.indexed))toggleCorpus(true);markPersona();buildSteps();buildTabs();await loadGraph();showTab(s.state.facts?'steps':'index');
+}
+const markPersona=()=>{document.querySelectorAll('#persona label').forEach(l=>l.classList.toggle('sel',l.dataset.u==S.user));$('btnAsk').textContent='Ask as '+S.user};
+
+/* ---------- tabs and stepper ---------- */
+const TAB_TIP={index:'Watch OpenIE, embedding and synonym linking run on each document. The graph shows the whole index.',steps:'Each retrieval step as a card. The graph narrows to what the query used.',answer:'The grounded answer and its citations. The graph narrows to what the query used.',metrics:'Time, tokens and cost per step, and the run history.',audit:'Checks that no step touched anything the user may not read.'};
+const STEP_TIP={query:'The question and the user it is asked as.',dense:'Embedding search over the documents this user may read. It gives a baseline.',facts:'Match the question to stored facts by embedding similarity. These are only candidates.',
+  filter:'The LLM keeps the candidate facts that help answer the question (recognition memory).',subgraph:"Load this user's visible entities, documents and relationships for PageRank.",
+  seeds:'Starting weights for the walk: entities from the kept facts, plus the top dense documents.',ppr:'Personalized PageRank spreads weight over relationships. Entities that connect the seeds gain mass.',
+  result:'Documents ranked by the PageRank mass they collect.',grade:'An LLM judges whether the top documents contain the answer.',answer:'The LLM writes a cited answer from the top documents.',audit:'Every step above is checked against what this user may not read.'};
+function buildTabs(){
+  $('tabs').innerHTML=[['index','Indexing'],['steps','Steps'],['answer','Answer'],['metrics','Metrics'],['audit','Leak audit']]
+    .map(([k,l])=>`<button data-t="${k}" id="t-${k}" data-tip="${esc(TAB_TIP[k])}">${l}</button>`).join('');
+  $('tabs').onclick=e=>{const b=e.target.closest('button');if(b)showTab(b.dataset.t)};
+  ['index','steps','answer','metrics','audit'].forEach(k=>$('p-'+k).innerHTML=empty(k));
+  renderMetrics();
+}
+const EMPTY={index:'Press <b>Index sample</b> to watch OpenIE, embedding and synonym linking run.',steps:'Pick a user and press <b>Ask</b>. Every retrieval step appears here and lights up the graph.',
+  answer:'The grounded answer and its citations show up here.',audit:'After each question, every step is checked for data the user may not see.'};
+const empty=k=>`<div class="empty">${EMPTY[k]||''}</div>`;
+function showTab(t){if(t!=S.tab)S.scopeOff=false;S.tab=t;document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.id=='p-'+t));
+  document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t==t));syncScope(true)}
+function buildSteps(){
+  $('steps').innerHTML=PIPE.map(([k,l],i)=>`<li class="step" id="s-${k}" data-k="${k}" tabindex="0" role="button" data-tip="${esc(STEP_TIP[k])}"><i class="d">${i+1}</i><span class="l">${l}<small></small></span></li>`).join('');
+  $('steps').onclick=e=>{const s=e.target.closest('.step');if(s&&s.classList.contains('done'))focusStep(s.dataset.k)};
+}
+function stepState(k,cls,t){const s=$('s-'+k);if(!s)return;s.className='step '+cls;s.querySelector('small').textContent=t==null?'':ms(t)}
+
+/* ---------- graph ---------- */
+const svg=$('svg');let view={x:0,y:0,k:1},sim=null,drag=null,autoFit=true,loadSeq=0,hover=null;
+const LAYOUT={gap:34,rep:9000,grav:.0004,chunkGap:300,chunkRep:14};
+const SPRING={mention:[.05,48],fact:[.02,80],synonym:[.003,170]}; // [strength, rest length] per edge kind
+const pair=(a,b)=>a<b?a+'|'+b:b+'|'+a;
+async function loadGraph(){
+  const seq=++loadSeq;
+  const g=await get(`/api/lab-graph?user=${encodeURIComponent(S.user)}&ghosts=${$('ghosts').checked}`);
+  if(seq!==loadSeq)return; // a newer request is in flight; drop this one
+  const fresh=!S.nodes.length; // only the very first load lays out from scratch; later loads keep every node where it is
+  sync(g,fresh);
+  const vis=S.nodes.filter(n=>!n.hidden).length,hid=S.nodes.length-vis;
+  $('info').textContent=`${S.user} sees ${vis} nodes`+(hid?`, ${hid} hidden from them`:'')+(g.truncated?' (largest 400 shown)':'');
+  if(S.run)focusStep(S.run.focus);
+}
+/* Update in place: nodes and edges that already exist keep their element and position, so nothing flickers. */
+function sync(g,fresh){
+  const gE=$('gE'),gN=$('gN'),old=fresh?{}:S.byId,oldE=fresh?{}:S.edgeBy||{};
+  if(fresh){gE.innerHTML='';gN.innerHTML=''}
+  const ids=new Set(g.nodes.map(n=>n.id)),nb={};
+  g.edges.forEach(e=>{(nb[e.a]=nb[e.a]||[]).push(e.b);(nb[e.b]=nb[e.b]||[]).push(e.a)});
+  let changed=fresh;
+  S.pos=S.pos||{};
+  for(const id in old)if(!ids.has(id)){S.pos[id]=[old[id].x,old[id].y];old[id].el.remove();old[id].tx.remove();changed=true}
+  const keys=new Set(g.edges.map(e=>pair(e.a,e.b)));
+  for(const k in oldE)if(!keys.has(k)){oldE[k].el.remove();oldE[k].hit.remove();changed=true}
+  const mid=(()=>{const v=Object.values(old);return v.length?[v.reduce((a,n)=>a+n.x,0)/v.length,v.reduce((a,n)=>a+n.y,0)/v.length]:[0,0]})();
+  const byId={};
+  // edges first so they sit under nodes
+  const edgeBy={};
+  g.edges.forEach(e=>{const k=pair(e.a,e.b);let o=oldE[k];
+    if(!o){changed=true;o={el:el('line',{},gE),hit:el('line',{stroke:'transparent','stroke-width':12},gE)};
+      o.hit.onmouseenter=ev=>{hover={edge:k};showTip(ev)};o.hit.onmousemove=moveTip;o.hit.onmouseleave=hideTip}
+    Object.assign(o,e);edgeBy[k]=o;
+    o.el.setAttribute('stroke',e.kind=='fact'?'#8E8E93':e.kind=='synonym'?'#AF52DE':'#C7C7CC');
+    o.el.setAttribute('stroke-width',e.kind=='fact'?1.8:1.1);
+    o.el.setAttribute('stroke-dasharray',e.hidden?'3 4':e.kind=='synonym'?'5 3':'');
+    o.el.setAttribute('opacity',e.hidden?.35:1)});
+  g.nodes.forEach(n=>{let o=old[n.id];
+    if(!o){changed=true;const ns=(nb[n.id]||[]).map(i=>old[i]).filter(Boolean);
+      const cx=ns.length?ns.reduce((a,q)=>a+q.x,0)/ns.length:mid[0],cy=ns.length?ns.reduce((a,q)=>a+q.y,0)/ns.length:mid[1];
+      const j=ns.length?45:160,mem=!fresh&&S.pos[n.id]; // a node that comes back returns to where it was
+      o={x:mem?mem[0]:cx+(Math.random()-.5)*j,y:mem?mem[1]:cy+(Math.random()-.5)*j,vx:0,vy:0,pr:0,born:performance.now(),
+        el:el(n.kind=='chunk'?'rect':'circle',{},gN),tx:el('text',{'pointer-events':'none'},gN)};
+      o.el.onmouseenter=ev=>{hover={node:n.id};showTip(ev)};o.el.onmousemove=moveTip;o.el.onmouseleave=hideTip;o.el.onmousedown=ev=>startDrag(ev,o)}
+    o.pin=!fresh&&(!!old[n.id]||!!(S.pos&&S.pos[n.id])); // existing nodes stay put while new ones settle around them
+    Object.assign(o,n);o.r=n.kind=='chunk'?8:4.5+Math.min(n.degree||0,8)*.55;
+    o.el.setAttribute('fill',n.kind=='chunk'?'var(--amber)':'var(--blue)');o.el.setAttribute('fill-opacity',n.hidden?.18:1);
+    o.tx.setAttribute('fill',n.kind=='chunk'?'#1C1C1E':'#3C3C43');o.tx.setAttribute('font-weight',n.kind=='chunk'?600:400);o.tx.setAttribute('font-size',11);o.tx.setAttribute('opacity',n.hidden?.5:1);
+    o.tx.textContent=n.label.length>26?n.label.slice(0,25)+'…':n.label;byId[n.id]=o});
+  Object.values(edgeBy).forEach(e=>{e.s=byId[e.a];e.t=byId[e.b]});
+  S.byId=byId;S.edgeBy=edgeBy;S.nodes=Object.values(byId);S.edges=Object.values(edgeBy);
+  if(fresh){autoFit=true;S.pos={}}
+  ring();
+  // Same data: leave everything where it is. New nodes: a gentle settle that barely moves the old ones.
+  if(changed)layout(fresh?1:.15,fresh?420:260,true); // the view only follows while you have not zoomed or panned yourself (autoFit)
+  else paint();
+  applyFocus();
+}
+function paint(){
+  const now=performance.now();
+  S.nodes.forEach(n=>{const fl=Math.max(0,1-(now-(n.flash||0))/1400),pop=1+.9*Math.max(0,1-(now-(n.born||0))/700)+.7*fl*(1+Math.sin(now/90)),r=n.r*(1+n.pr*1.6)*pop,e=n.el;
+    if(n.kind=='chunk'){e.setAttribute('x',n.x-r);e.setAttribute('y',n.y-r);e.setAttribute('width',2*r);e.setAttribute('height',2*r)}
+    else{e.setAttribute('cx',n.x);e.setAttribute('cy',n.y);e.setAttribute('r',r)}
+    const show=n.kind=='chunk'||view.k>=.9||marks[n.id]||n.degree>=5||fl>0||(hover&&hover.node==n.id)||(focus&&focus.dim&&focus.set.has(n.id)&&view.k>=.5);
+    if(fl>0){n.el.setAttribute('stroke','#1C1C1E');n.el.setAttribute('stroke-width',4)}
+    n.tx.setAttribute('display',show?'':'none');n.tx.setAttribute('font-size',Math.max(10,11/Math.min(1,view.k)));
+    n.tx.setAttribute('x',n.x+r+4);n.tx.setAttribute('y',n.kind=='chunk'?n.y-r-3:n.y+4)});
+  Object.values(S.edgeBy||{}).forEach(e=>{if(!e.s)return;for(const l of [e.el,e.hit]){l.setAttribute('x1',e.s.x);l.setAttribute('y1',e.s.y);l.setAttribute('x2',e.t.x);l.setAttribute('y2',e.t.y)}});
+  $('vp').setAttribute('transform',`translate(${view.x},${view.y}) scale(${view.k})`);
+}
+/* Force layout. Nodes repel at long range, edges are springs of rest length 130, and no two nodes may sit
+   closer than their radii plus a gap, so the picture keeps air between nodes instead of collapsing. */
+function layout(alpha0,iters,fitView=true){
+  cancelAnimationFrame(sim);if(S.layoutRes)S.layoutRes();S.layoutP=new Promise(r=>S.layoutRes=r);let it=0;const {gap:GAP,rep:REP,grav:GRAV,chunkGap:CGAP,chunkRep:CREP}=LAYOUT;
+  /* Crowd-aware spacing. A document is "crowded" when many entities that belong to other documents sit around it,
+     or when it shares many entities with its neighbour. The more crowded two documents are, the further apart they are held. */
+  const own={},shared={};
+  S.edges.forEach(e=>{if(e.kind!='mention'||!e.s||!e.t)return;const [c,p]=e.s.kind=='chunk'?[e.s,e.t]:[e.t,e.s];(own[c.id]=own[c.id]||new Set()).add(p.id)});
+  const ids=Object.keys(own);
+  for(let i=0;i<ids.length;i++)for(let j=i+1;j<ids.length;j++){let n=0;for(const x of own[ids[i]])if(own[ids[j]].has(x))n++;if(n)shared[ids[i]+'|'+ids[j]]=shared[ids[j]+'|'+ids[i]]=n}
+  // A document moves together with the entities only it mentions, so pushing documents apart never strands their entities.
+  const members={};for(const c in own)members[c]=[...own[c]].filter(id=>!ids.some(o=>o!=c&&own[o].has(id)));
+  function shift(A,dx,dy){A.x+=dx;A.y+=dy;if(A.kind=='chunk')for(const id of members[A.id]||[]){const m=S.byId[id];if(m&&!m.pin){m.x+=dx;m.y+=dy}}}
+  const CR=200;let crowd={};
+  function measure(){const C=S.nodes.filter(n=>n.kind=='chunk'),E=S.nodes.filter(n=>n.kind!='chunk');crowd={};
+    C.forEach(c=>{let f=0;const mine=own[c.id]||new Set();for(const e of E){if(mine.has(e.id))continue;const dx=e.x-c.x,dy=e.y-c.y;if(dx*dx+dy*dy<CR*CR)f++}crowd[c.id]=f})}
+  const gapOf=(A,B)=>CGAP+Math.min(500,9*((crowd[A.id]||0)+(crowd[B.id]||0))/2+12*(shared[A.id+'|'+B.id]||0));
+  const SUB=S.nodes.length>60?4:2; // simulation steps per animation frame, so big graphs settle in seconds
+  function tick(){
+    if(it%5==0)measure();
+    const a=Math.max(.04,alpha0*(1-it/iters)),N=S.nodes,vmax=6+30*a;
+    for(let i=0;i<N.length;i++)for(let j=i+1;j<N.length;j++){const A=N[i],B=N[j];let dx=A.x-B.x,dy=A.y-B.y,d2=dx*dx+dy*dy;
+      if(d2<.01){dx=Math.random()-.5;dy=Math.random()-.5;d2=.5}
+      const cc=A.kind=='chunk'&&B.kind=='chunk';if(d2>(cc?1000000:640000))continue;const d=Math.sqrt(d2),f=REP*(cc?CREP*(1+((crowd[A.id]||0)+(crowd[B.id]||0))/16):1)*a/d2;
+      A.vx+=dx/d*f;A.vy+=dy/d*f;B.vx-=dx/d*f;B.vy-=dy/d*f}
+    S.edges.forEach(e=>{if(!e.s||!e.t)return;const [K,REST]=SPRING[e.kind]||SPRING.fact,dx=e.t.x-e.s.x,dy=e.t.y-e.s.y,d=Math.sqrt(dx*dx+dy*dy)+.01,f=(d-REST)*K*a;
+      e.s.vx+=dx/d*f;e.s.vy+=dy/d*f;e.t.vx-=dx/d*f;e.t.vy-=dy/d*f});
+    N.forEach(n=>{n.vx-=n.x*GRAV*a;n.vy-=n.y*GRAV*a;
+      const v=Math.hypot(n.vx,n.vy);if(v>vmax){n.vx*=vmax/v;n.vy*=vmax/v}
+      if(n.pin){n.vx=n.vy=0;return}
+      n.x+=n.vx;n.y+=n.vy;n.vx*=.6;n.vy*=.6});
+    // Collision pass: two nodes never end a step closer than their radii plus the gap, so there is always air between them.
+    for(let pass=0;pass<2;pass++)for(let i=0;i<N.length;i++)for(let j=i+1;j<N.length;j++){const A=N[i],B=N[j];
+      const dx=B.x-A.x,dy=B.y-A.y,d=Math.hypot(dx,dy)||.01,min=A.r+B.r+(A.kind=='chunk'&&B.kind=='chunk'?gapOf(A,B):GAP);
+      if(d<min){if(A.pin&&B.pin)continue;const m=(min-d)/(A.pin||B.pin?1:2),ux=dx/d,uy=dy/d;
+        if(!A.pin)shift(A,-ux*m,-uy*m);if(!B.pin)shift(B,ux*m,uy*m)}}
+    // Passages are few, so give them extra passes: they are the anchors of each cluster and must stay well apart.
+    const C=N.filter(n=>n.kind=='chunk');
+    for(let pass=0;pass<8;pass++)for(let i=0;i<C.length;i++)for(let j=i+1;j<C.length;j++){const A=C[i],B=C[j];
+      const dx=B.x-A.x,dy=B.y-A.y,d=Math.hypot(dx,dy)||.01;
+      const G=gapOf(A,B);if(d<G&&!(A.pin&&B.pin)){const m=(G-d)/(A.pin||B.pin?1:2),ux=dx/d,uy=dy/d;if(!A.pin)shift(A,-ux*m,-uy*m);if(!B.pin)shift(B,ux*m,uy*m)}}
+    it++}
+  (function frame(){
+    for(let i=0;i<SUB&&it<iters;i++)tick();
+    if(fitView&&autoFit&&it%10<SUB)fit();paint();if(it<iters)sim=requestAnimationFrame(frame);else{S.nodes.forEach(n=>n.pin=false);if(fitView&&autoFit)fit();paint();S.layoutRes()}})();
+}
+function fit(){
+  const all=S.nodes,N=focus&&focus.auto?all.filter(n=>focus.set.has(n.id)):all;if(!N.length)return;const w=$('stage').clientWidth,h=$('stage').clientHeight;
+  const xs=N.map(n=>n.x),ys=N.map(n=>n.y),x0=Math.min(...xs)-60,x1=Math.max(...xs)+120,y0=Math.min(...ys)-30,y1=Math.max(...ys)+30;
+  const k=Math.max(.04,Math.min(1.3,Math.min(w/Math.max(80,x1-x0),h/Math.max(80,y1-y0))));
+  view={k,x:w/2-k*(x0+x1)/2,y:h/2-k*(y0+y1)/2};
+}
+const manual=()=>{autoFit=false;$('btnFit').disabled=false};
+svg.onmousedown=e=>{drag={x:e.clientX-view.x,y:e.clientY-view.y};hideTip()};
+/* Grab a node and the rest of the graph follows through the springs; on release it keeps settling for about a second. */
+let nodeDrag=null;
+function startDrag(ev,n){ev.stopPropagation();ev.preventDefault();hideTip();manual();nodeDrag={n};n.pin=true;n.vx=n.vy=0;svg.classList.add('moving');layout(.35,1e9,false)}
+window.onmouseup=()=>{drag=null;if(nodeDrag){const n=nodeDrag.n;nodeDrag=null;n.pin=false;svg.classList.remove('moving');layout(.3,260,false)}};
+window.onmousemove=e=>{if(nodeDrag){const r=svg.getBoundingClientRect(),n=nodeDrag.n;n.x=(e.clientX-r.left-view.x)/view.k;n.y=(e.clientY-r.top-view.y)/view.k;n.vx=n.vy=0;return}
+  if(drag){manual();view.x=e.clientX-drag.x;view.y=e.clientY-drag.y;paint()}};
+svg.onwheel=e=>{e.preventDefault();manual();const k=Math.exp(-e.deltaY*.001),r=svg.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;
+  view.x=mx-(mx-view.x)*k;view.y=my-(my-view.y)*k;view.k*=k;paint()};
+
+/* ---------- focus: click anything, land on it ---------- */
+let focus=null,tween=null; // focus = {set:Set of ids, dim:bool, label}
+function nodesFor(el){
+  const out=new Set();(el.dataset.ids||'').split(',').filter(Boolean).forEach(i=>S.byId[i]&&out.add(S.byId[i]));
+  (el.dataset.label||'').split('|').filter(Boolean).forEach(l=>{const k=l.trim().toLowerCase();
+    S.nodes.filter(n=>n.label.toLowerCase()==k||n.label.toLowerCase().startsWith(k)&&k.length>3&&n.kind=='chunk').slice(0,2).forEach(n=>out.add(n))});
+  return [...out];
+}
+function toast(msg){const t=$('toast');t.textContent=msg;t.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.display='none',2600)}
+function flyTo(nodes,opts={}){
+  if(!nodes.length)return;manual();cancelAnimationFrame(tween);
+  const w=$('stage').clientWidth,h=$('stage').clientHeight,xs=nodes.map(n=>n.x),ys=nodes.map(n=>n.y);
+  const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys),cx=(x0+x1)/2,cy=(y0+y1)/2;
+  const k=nodes.length==1?Math.max(view.k,1.6):Math.max(.05,Math.min(2.2,.8*Math.min(w/Math.max(120,x1-x0+160),h/Math.max(120,y1-y0+120))));
+  const from={...view},to={k,x:w/2-k*cx,y:h/2-k*cy},t0=performance.now(),now=performance.now();
+  if(!opts.noPulse)nodes.forEach(n=>n.flash=now);
+  (function f(t){const u=Math.min(1,(t-t0)/520),e=1-Math.pow(1-u,3);
+    view={k:from.k+(to.k-from.k)*e,x:from.x+(to.x-from.x)*e,y:from.y+(to.y-from.y)*e};paint();
+    if(u<1||performance.now()-now<1400){tween=requestAnimationFrame(f)}else{ring();paint()}})(t0);
+}
+function setFocus(f){
+  focus=f;$('focusbar').style.display=f&&f.dim?'flex':'none';if(f&&f.dim)$('focusTxt').textContent=f.label;
+  applyFocus();
+}
+function applyFocus(){
+  const on=focus&&focus.dim,keep=n=>!on||focus.set.has(n.id);
+  S.nodes.forEach(n=>{const k=keep(n);n.el.style.display=k?'':'none';n.tx.style.display=k?'':'none'});
+  Object.values(S.edgeBy||{}).forEach(e=>{const k=!on||(focus.set.has(e.a)&&focus.set.has(e.b));e.el.style.display=k?'':'none';e.hit.style.display=k?'':'none'});
+  paint();
+}
+/* The nodes one query actually invoked: dense hits, candidate and kept facts, PageRank seeds, the top of the PageRank
+   mass, and the returned documents. The subgraph itself is the user's whole visible graph, so it is not a useful filter. */
+function usedIds(){
+  const ids=new Set();if(!S.run)return ids;
+  for(const [step,d] of S.run.events){
+    if(step=='dense')d.hits.forEach(h=>ids.add(h.chunk));
+    if(step=='facts'||step=='filter')(d.candidates||d.kept).forEach(f=>{ids.add(f.s_id);ids.add(f.o_id);ids.add(f.chunk)});
+    if(step=='seeds')Object.keys(d.weights).forEach(i=>ids.add(i));
+    if(step=='ppr')Object.entries(d.scores).sort((a,b)=>b[1]-a[1]).slice(0,25).forEach(([i])=>ids.add(i));
+    if(step=='result')d.chunks.forEach(c=>ids.add(c.chunk));
+    if(step=='answer')(d.citations||[]).forEach(c=>ids.add(c.chunk_id));
+  }
+  // A document on its own looks orphaned, so keep its three best-connected entities beside it.
+  [...ids].filter(i=>S.byId[i]&&S.byId[i].kind=='chunk').forEach(c=>{
+    S.edges.filter(e=>e.kind=='mention'&&(e.a==c||e.b==c)).map(e=>S.byId[e.a==c?e.b:e.a]).filter(Boolean)
+      .sort((a,b)=>(b.degree||0)-(a.degree||0)).slice(0,3).forEach(n=>ids.add(n.id))});
+  return ids;
+}
+/* Outside Indexing the graph narrows by itself to what the last query used. "Show all" (or Esc) turns that off until you change tab or ask again. */
+const SCOPED=['steps','answer','metrics','audit'];
+function clearScope(){S.scopeOff=true;setFocus(null)}
+function syncScope(fly){
+  const run=S.run,want=run&&run.user==S.user&&SCOPED.includes(S.tab)&&!S.scopeOff;
+  const ids=want?usedIds():new Set(),shown=S.nodes.filter(n=>ids.has(n.id));
+  if(!shown.length){if(focus&&focus.auto){setFocus(null);if(fly){autoFit=true;$('btnFit').disabled=true;fit();paint()}}return}
+  setFocus({set:ids,dim:true,auto:true,label:`Only what this query used · ${shown.length} nodes`});
+  if(fly)flyTo(shown,{noPulse:true});
+}
+async function go(el){
+  let ns=nodesFor(el);
+  if(!ns.length&&!$('ghosts').checked){ // the node may exist but be hidden from this user: show hidden nodes and retry
+    $('ghosts').checked=true;await loadGraph();await S.layoutP;ns=nodesFor(el)}
+  if(!ns.length){toast('That node is not in this user\'s graph');return}
+  if(focus&&!ns.every(n=>focus.set.has(n.id)))clearScope(); // the target is outside what the query used: show everything
+  flyTo(ns);
+}
+document.addEventListener('click',e=>{const g=e.target.closest('.go');if(g){e.preventDefault();go(g)}});
+document.addEventListener('keydown',e=>{if(e.key=='Escape')clearScope()});
+
+/* ---------- hover cards ---------- */
+const TITLEACL=()=>Object.fromEntries((S.sample?.docs||[]).map(d=>[d.title,d.acl]));
+function cardHtml(){
+  if(!hover)return '';
+  const role=id=>{const m=marks[id];if(!m)return '';const c={'var(--yellow)':'candidate fact','var(--green)':'kept by the filter','var(--purple)':'PageRank seed','var(--red)':'returned document'}[m.c];
+    return (c?`<div class="rl"><span style="color:${m.c}">●</span> ${c}</div>`:'')+(m.pr?`<div class="rl">PageRank mass ${(m.pr/.9*100).toFixed(0)}% of the top node</div>`:'')};
+  if(hover.node){const n=S.byId[hover.node];if(!n)return '';
+    const hid=n.hidden?`<div class="err">Hidden from ${esc(S.user)}. If a step touches it, that is a leak.</div>`:'';
+    if(n.kind=='chunk')return `<div class="k">document</div><h5>${esc(n.label)}</h5><div class="m">who can read it: <b>${esc(TITLEACL()[n.label]||'?')}</b> · ${n.degree} entities linked</div>
+      <div class="tx">${esc(n.text||'')}</div>${n.facts.length?'<div class="k">facts extracted from it</div>'+n.facts.map(f=>`<div class="f2">${esc(f)}</div>`).join(''):''}${role(n.id)}${hid}`;
+    return `<div class="k">entity</div><h5>${esc(n.label)}</h5><div class="m">${n.degree} connections · in ${n.passages.length} document${n.passages.length==1?'':'s'}</div>
+      ${n.passages.length?'<div class="k">mentioned in</div>'+n.passages.map(t=>`<div class="f2">${esc(t)}</div>`).join(''):''}
+      ${n.facts.length?'<div class="k">facts</div>'+n.facts.map(f=>`<div class="f2">${esc(f)}</div>`).join(''):''}${role(n.id)}${hid}`}
+  const e=S.edgeBy[hover.edge];if(!e)return '';const A=S.byId[e.a],B=S.byId[e.b];if(!A||!B)return '';
+  const ends=`<div class="m"><b>${esc(A.label)}</b> ↔ <b>${esc(B.label)}</b></div>`,hid=e.hidden?`<div class="err">Hidden from ${esc(S.user)}</div>`:'';
+  if(e.kind=='fact')return `<div class="k">fact link</div>${ends}${(e.facts||[]).map(f=>`<div class="f2"><b>${esc(f.fact)}</b><div class="m">from ${esc(f.from)}</div></div>`).join('')}${hid}`;
+  if(e.kind=='synonym')return `<div class="k">synonym link</div>${ends}<div class="f2">Near-synonym entities, cosine similarity <b>${e.score}</b>. This relationship lets PageRank hop between two spellings of one thing.</div>${hid}`;
+  const [p,c]=A.kind=='chunk'?[B,A]:[A,B];
+  return `<div class="k">mention link</div><div class="f2"><b>${esc(p.label)}</b> is mentioned in the document <b>${esc(c.label)}</b>. It lets PageRank move between an entity and its documents.</div>${hid}`;
+}
+function showTip(ev){const t=$('tip');t.innerHTML=cardHtml();t.style.display=t.innerHTML?'block':'none';moveTip(ev)}
+function moveTip(ev){const t=$('tip'),r=$('stage').getBoundingClientRect();let x=ev.clientX-r.left+16,y=ev.clientY-r.top+16;
+  if(x+t.offsetWidth>r.width-8)x=ev.clientX-r.left-t.offsetWidth-16;if(y+t.offsetHeight>r.height-8)y=Math.max(8,r.height-t.offsetHeight-8);
+  t.style.left=Math.max(8,x)+'px';t.style.top=y+'px'}
+function hideTip(){hover=null;$('tip').style.display='none'}
+
+/* ring state is recomputed from the events up to a step, so any step can be replayed */
+let marks={};
+function ring(){
+  S.nodes.forEach(n=>{const m=marks[n.id];const leak=m&&n.hidden;
+    n.el.setAttribute('stroke',leak?'var(--red)':m?m.c:n.hidden?'var(--red)':'#fff');
+    n.el.setAttribute('stroke-width',leak?5:m?m.w:n.hidden?1.2:1.5);
+    n.el.setAttribute('stroke-dasharray',n.hidden&&!m?'3 3':'');
+    n.pr=m?.pr||0});
+}
+function focusStep(k){
+  if(!S.run)return;S.run.focus=k;marks={};
+  const upto=PIPE.findIndex(p=>p[0]==k),mark=(id,c,w)=>{if(id)marks[id]={...(marks[id]||{}),c,w}};
+  for(const [step,d] of S.run.events){
+    if(PIPE.findIndex(p=>p[0]==step)>upto)continue;
+    if(step=='facts')d.candidates.forEach(f=>{mark(f.s_id,'var(--yellow)',3);mark(f.o_id,'var(--yellow)',3)});
+    if(step=='filter')d.kept.forEach(f=>{mark(f.s_id,'var(--green)',4);mark(f.o_id,'var(--green)',4)});
+    if(step=='seeds')Object.keys(d.weights).forEach(id=>mark(id,'var(--purple)',4));
+    if(step=='ppr'){const m=Math.max(...Object.values(d.scores),1e-9);Object.entries(d.scores).forEach(([id,v])=>{marks[id]={...(marks[id]||{c:'#8E8E93',w:1.5}),pr:v/m*.9}})}
+    if(step=='result')d.chunks.forEach(c=>mark(c.chunk,'var(--red)',4));
+  }
+  ring();paint();
+  document.querySelectorAll('.step').forEach(s=>s.classList.toggle('cur',s.dataset.k==k));
+  const c=document.getElementById('c-'+k);document.querySelectorAll('#p-steps .card').forEach(x=>x.classList.remove('hl'));
+  if(c){c.classList.add('hl');c.scrollIntoView({block:'nearest',behavior:'smooth'})}
+}
+async function replay(){
+  if(!S.run||S.busy)return;$('btnReplay').disabled=true;
+  for(const [k] of PIPE){if(S.run.events.some(e=>e[0]==k)){focusStep(k);await new Promise(r=>setTimeout(r,900))}}
+  $('btnReplay').disabled=false;
+}
+
+/* ---------- streaming ---------- */
+function stream(url,on){
+  return new Promise(res=>{
+    const es=new EventSource(url),end=()=>{es.close();res()};
+    for(const n of Object.keys(on).filter(k=>k!='error'))es.addEventListener(n,e=>on[n](JSON.parse(e.data)));
+    es.addEventListener('done',end);
+    es.addEventListener('error',e=>{if(e.data){const d=JSON.parse(e.data);(on.error||(()=>{}))(d)}end()});
+    es.onerror=end;
+  });
+}
+function busy(b){S.busy=b;['btnIndex','btnReset','btnAsk','btnAll'].forEach(i=>$(i).disabled=b);if(!b)updateIndexBtn();$('btnReplay').disabled=b||!S.run}
+
+/* ---------- index ---------- */
+async function doIndex(){
+  if(!S.sel.size){toast('Tick at least one group to index');return}
+  busy(true);showTab('index');$('p-index').innerHTML='';
+  const P=$('p-index'),add=h=>{const d=document.createElement('div');d.className='card';d.innerHTML=h;P.appendChild(d);d.scrollIntoView({block:'end'});return d};
+  let cur=null,t={};
+  await stream('/api/index?'+[...S.sel].map(a=>'groups='+encodeURIComponent(a)).join('&'),{
+    start:d=>{add(`<h4><span>Start</span><span>${ms(d.t_ms)}</span></h4><div class="m">${d.docs} documents to index. Already indexed ones are skipped.</div>`)},
+    users:d=>add(`<h4><span>Users</span><span></span></h4><div class="m">${d.users.map(esc).join(', ')} registered with their groups.</div>`),
+    doc_skip:d=>{add(`<h4><span>${esc(T(d.doc))}</span><span>skipped</span></h4><div class="m">already indexed</div>`).dataset.acl=aclOf(d.doc);filterIndexLog()},
+    doc_start:d=>{cur=add(`<h4><span>${esc(T(d.doc))}</span><span id="ct"></span></h4><div class="f">${esc(d.text)}</div><div class="m">who can read it: <b>${esc(d.acl)}</b></div><div class="body"></div>`);cur.dataset.acl=d.acl;filterIndexLog();t={}},
+    ner:d=>{cur.querySelector('.body').insertAdjacentHTML('beforeend',`<div class="m" style="margin-top:6px">OpenIE call 1, named entities <b>${ms(d.dt_ms)}</b></div>${d.entities.map(e=>`<span class="tag go" data-label="${esc(e)}">${esc(e)}</span>`).join('')||'<span class="m">none</span>'}`)},
+    triples:d=>{cur.querySelector('.body').insertAdjacentHTML('beforeend',`<div class="m">OpenIE call 2, triples <b>${ms(d.dt_ms)}</b></div>${d.triples.map(x=>`<div class="f go" data-label="${esc(x[0])}|${esc(x[2])}"><b>${esc(x[0])}</b> ${esc(x[1])} <b>${esc(x[2])}</b></div>`).join('')||'<span class="m">none</span>'}`)},
+    embedded:d=>cur.querySelector('.body').insertAdjacentHTML('beforeend',`<div class="m" style="margin-top:4px">embedded ${d.facts} facts and ${d.phrases} entities <b>${ms(d.dt_ms)}</b></div>`),
+    doc_done:d=>{cur.querySelector('#ct').textContent=ms(d.dt_ms)+'';setState(d.state);loadGraph()},
+    summary:d=>{setState(d.state);
+      add(`<h4><span>Indexed</span><span>${ms(d.t_ms)}</span></h4><div class="grid"><div class="kpi"><div>${d.llm_calls}</div><div class="m">LLM calls</div></div><div class="kpi"><div>${d.tokens_in+d.tokens_out}</div><div class="m">tokens</div></div><div class="kpi"><div>${usd(d.cost_usd)}</div><div class="m">LLM cost</div></div></div><div class="m">${d.state.facts} facts, ${d.state.phrases} phrases, ${d.state.synonyms} synonym edges. Now ask a question.</div>`);
+      S.indexRun=d},
+    error:d=>add(`<div class="err">${esc(d.message)}</div>`)
+  });
+  await loadGraph();busy(false);renderMetrics();
+}
+async function doReset(){
+  const b=$('btnReset');
+  if(!b.dataset.armed){b.dataset.armed=1;b.classList.add('armed');b.textContent='Click again to delete';setTimeout(()=>{delete b.dataset.armed;b.classList.remove('armed');b.textContent='Reset'},3500);return}
+  delete b.dataset.armed;b.classList.remove('armed');b.textContent='Reset';
+  busy(true);setState(await (await fetch('/api/reset',{method:'POST'})).json());
+  S.run=null;S.runs={};S.history=[];S.indexRun=null;buildTabs();buildSteps();marks={};await loadGraph();busy(false);showTab('index');
+}
+
+/* ---------- ask ---------- */
+async function ask(user){
+  const q=$('q').value.trim();if(!q)return;
+  const events=[],run={user,q,events,focus:'query',summary:null,audit:null};S.run=run;S.user=user;markPersona();S.scopeOff=false;setFocus(null);$('ghosts').checked=false;
+  buildSteps();marks={};const P=$('p-steps');P.innerHTML='';
+  $('p-answer').innerHTML=empty('answer');$('p-audit').innerHTML=empty('audit');
+  await loadGraph();S.run=run;
+  const add=(k,title,html,t)=>{const d=document.createElement('div');d.className='card';d.id='c-'+k;d.innerHTML=`<h4><span>${title}</span><span>${t!=null?ms(t):''}</span></h4>${html}`;P.appendChild(d);d.scrollIntoView({block:'nearest'})};
+  const wait=k=>{const i=PIPE.findIndex(p=>p[0]==k);for(let j=i+1;j<PIPE.length;j++){const n=PIPE[j][0];if(!$('s-'+n).classList.contains('done')){stepState(n,'run');break}}};
+  const rec=(k,d)=>{events.push([k,d]);stepState(k,'done',d.dt_ms);focusStep(k);wait(k);syncScope(true)};
+  const F=(f,c='')=>`<div class="f go ${c}" data-ids="${f.s_id},${f.o_id}" title="Click to find these nodes in the graph"><b>${esc(f.s)}</b> ${esc(f.p)} <b>${esc(f.o)}</b> <span class="m">(${f.score.toFixed(2)})</span></div>`;
+  const nm=id=>{const n=S.byId[id];return n?(n.kind=='chunk'?n.label:n.label):id.slice(0,8)};
+  stepState('query','run');showTab('steps');
+  const q0=await stream(`/api/ask?user=${encodeURIComponent(user)}&q=${encodeURIComponent(q)}&answer=${$('optAnswer').checked}&compare=${$('optCompare').checked}`,{
+    start:d=>add('query','Question',`<div>${esc(d.question)}</div><div class="m">asked as <b>${esc(d.user)}</b>${d.groups.length?' (groups: '+d.groups.map(esc).join(', ')+')':' (no groups)'}. Every read below is limited to what this user can see.</div>`,d.t_ms),
+    embed:d=>{},
+    query:d=>rec('query',d),
+    dense:d=>{rec('dense',d);add('dense','Dense search',d.hits.slice(0,6).map(h=>`<div class="m go" data-ids="${h.chunk}">${esc(nm(h.chunk))} · ${(h.score||0).toFixed(3)}</div>`).join('')||'<div class="m">no hits</div>',d.dt_ms)},
+    facts:d=>{rec('facts',d);add('facts','Query to fact match (embeddings)',d.candidates.map(f=>F(f)).join('')||'<div class="m">no visible facts</div>',d.dt_ms)},
+    filter:d=>{rec('filter',d);add('filter','LLM recognition filter',(d.kept.map(f=>F(f,'kept')).join('')||'<div class="err">no fact survived</div>')+`<div class="m">${d.tokens_in||0} tokens in, ${d.tokens_out||0} out</div>`,d.dt_ms)},
+    fallback:d=>{stepState('filter','bad',null);add('fallback','Fallback',`<div class="err">${esc(d.reason)}</div>`,d.dt_ms)},
+    subgraph:d=>{rec('subgraph',d);add('subgraph','Subgraph loaded',`<div class="m">${d.phrases.length} entities, ${d.chunks.length} documents, ${d.edges} relationships. This is the user's whole visible graph, loaded fresh for the query. Nothing outside it can be reached. The graph view narrows to what the query used.</div>`,d.dt_ms)},
+    seeds:d=>{rec('seeds',d);add('seeds','PageRank seeds',Object.entries(d.weights).sort((a,b)=>b[1]-a[1]).slice(0,8).map(([id,w])=>`<div class="m go" data-ids="${id}">${esc(nm(id))} · ${w.toFixed(3)}</div>`).join(''),d.dt_ms)},
+    ppr:d=>{rec('ppr',d);add('ppr','Personalized PageRank',`<div class="m">${d.nodes} nodes, ${d.edges} relationships walked in pure Python. Top mass:</div>`+Object.entries(d.scores).sort((a,b)=>b[1]-a[1]).slice(0,6).map(([id,v])=>`<div class="m go" data-ids="${id}">${esc(nm(id))} · ${v.toFixed(3)}</div>`).join(''),d.dt_ms)},
+    result:d=>{rec('result',d);add('result','Ranked documents',d.chunks.slice(0,8).map(c=>`<div class="f go" data-ids="${c.chunk}"><b style="color:var(--red)">#${c.rank}</b> ${esc(T(c.source))} <span class="m">(${c.score.toFixed(4)})</span><div class="m">${esc(c.text)}</div></div>`).join(''),d.dt_ms)},
+    grade:d=>{rec('grade',d);add('grade','Evidence grade',`<div class="f">score <b>${d.score}</b></div><div class="m">${esc(d.reason)}</div>`,d.dt_ms)},
+    answer:d=>{rec('answer',d);add('answer','Answer','<div class="m">see the Answer tab</div>',d.dt_ms);renderAnswer(d,events)},
+    audit:d=>{rec('audit',d);run.audit=d;renderAudit(d)},
+    summary:d=>{run.summary=d;renderMetrics()},
+    compare:d=>{run.compare=d;renderAudit(run.audit)},
+    error:d=>add('err','Error',`<div class="err">${esc(d.message)}</div>`)
+  });
+  S.history.push(run);renderMetrics();
+  const a=run.audit;if(a){$('t-audit').innerHTML=`Leak audit <span class="${a.leaks?'no':'ok'}">${a.leaks?'✗ '+a.leaks:'✓ 0'}</span>`;stepState('audit',a.leaks?'bad':'done',a.dt_ms)}
+  focusStep('result');
+  run.html={steps:P.innerHTML,answer:$('p-answer').innerHTML,audit:$('p-audit').innerHTML,auditTab:$('t-audit').innerHTML};S.runs[user]=run;
+}
+/* Everything one user did (steps, answer, audit, timings) is kept, so switching user shows that user's own run. */
+function restoreUser(){
+  const run=S.runs[S.user];S.run=run||null;marks={};buildSteps();const P=$('p-steps');
+  if(run){P.innerHTML=run.html.steps;$('p-answer').innerHTML=run.html.answer;$('p-audit').innerHTML=run.html.audit;$('t-audit').innerHTML=run.html.auditTab;
+    PIPE.forEach(([k])=>{const e=run.events.find(x=>x[0]==k);if(e)stepState(k,k=='audit'&&run.audit?.leaks?'bad':'done',e[1].dt_ms)});
+    focusStep(run.events.some(e=>e[0]=='result')?'result':'query')}
+  else{P.innerHTML=`<div class="empty">${esc(S.user)} has not asked anything yet. Press <b>Ask as ${esc(S.user)}</b>.</div>`;$('p-answer').innerHTML=empty('answer');$('p-audit').innerHTML=empty('audit');$('t-audit').innerHTML='Leak audit';ring();paint()}
+  $('btnReplay').disabled=!run||S.busy;renderMetrics();setState(S.state);filterIndexLog();syncScope(true);
+}
+async function doAsk(){busy(true);await ask(S.user);busy(false);$('btnReplay').disabled=false}
+async function doAll(){
+  const start=S.user;busy(true);for(const u of S.sample.users)await ask(u.id);
+  S.user=start;markPersona();$('ghosts').checked=false;await loadGraph();restoreUser();busy(false);showTab('metrics')}
+
+/* ---------- answer, audit, metrics ---------- */
+function renderAnswer(d,events){
+  const src=id=>{const r=(events.find(e=>e[0]=='result')||[0,{chunks:[]}])[1].chunks.find(c=>c.chunk==id);return r?T(r.source):id.slice(0,8)};
+  const text=esc(d.text).replace(/\[(\d+)\]/g,'<span class="cite">$1</span>');
+  $('p-answer').innerHTML=`<div class="card"><h4><span>${d.refused?'Refused':'Answer'}</span><span></span></h4>
+    <div style="font-size:15px">${text}</div>${d.refused?`<div class="m err" style="margin-top:6px">${esc(d.reason||'')}</div>`:''}</div>
+    <div class="card"><h4><span>Citations</span><span></span></h4>${d.citations.map(c=>`<div class="f go" data-ids="${c.chunk_id}"><span class="cite">${c.index}</span> ${esc(T(c.source))}</div>`).join('')||'<div class="m">none</div>'}</div>
+    <div class="card"><h4><span>Evidence the model read</span><span></span></h4>${d.evidence.map(id=>`<div class="m go" data-ids="${id}">${esc(src(id))}</div>`).join('')}</div>`;
+}
+function renderAudit(a){
+  if(!a)return;const run=S.run,cmp=run&&run.compare;
+  $('p-audit').innerHTML=`<div class="verdict ${a.leaks?'no':'ok'}"><div class="big">${a.leaks?'✗ '+a.leaks+' leaked':'✓ 0 leaks'}</div>
+    <div class="m">${esc(run.user)} may not read ${a.hidden_passages} documents and ${a.hidden_phrases} entities. Nothing below touched them.</div></div>
+    <div class="m" style="margin-bottom:6px">Each step's output is checked against that forbidden set. The set comes from an inverse ACL query, a different SQL path from the retrieval filter.</div>
+    ${a.checks.map(c=>`<div class="chk"><span class="${c.count?'err':'good'}">${c.count?'✗':'✓'}</span><div>${esc(c.name)}<div class="m">${esc(c.why)}${c.count?' · '+c.leaked.map(x=>`<span class="err go" data-label="${esc(T(x))}">${esc(T(x))}</span>`).join(', '):''}</div></div></div>`).join('')}
+    ${cmp?`<h2 style="margin-top:14px">What an unrestricted reader would have got</h2>${cmp.same_as_all?'<div class="m">This user already sees everything. Nothing was withheld.</div>':
+      `<div class="m">${cmp.withheld.length} of the top ${cmp.oracle.length} documents are withheld from ${esc(run.user)}.</div>`+
+      cmp.oracle.map(r=>{const w=cmp.withheld.some(x=>x.chunk==r.chunk);return `<div class="${w?'wh go':''}" data-label="${esc(T(r.source))}"><b>#${r.rank}</b> ${esc(T(r.source))} ${w?'<span class="err">withheld by ACL</span>':''}<div class="m">${esc(r.text)}</div></div>`}).join('')}`:''}`;
+}
+function renderMetrics(){
+  const H=S.history,run=S.run,sm=run&&run.summary,P=$('p-metrics');let h='';
+  if(S.indexRun){const d=S.indexRun;h+=`<h2>Last indexing run</h2><div class="grid"><div class="kpi"><div>${ms(d.t_ms)}</div><div class="m">time</div></div><div class="kpi"><div>${d.llm_calls}</div><div class="m">LLM calls</div></div><div class="kpi"><div>${usd(d.cost_usd)}</div><div class="m">cost</div></div></div>`}
+  if(sm){const steps=Object.entries(sm.steps),mx=Math.max(...steps.map(s=>s[1]),1);
+    h+=`<h2>Last question, as <span class="raw">${esc(run.user)}</span></h2><div class="grid"><div class="kpi"><div>${ms(sm.total_ms)}</div><div class="m">retrieval time</div></div><div class="kpi"><div>${sm.llm_calls}</div><div class="m">LLM calls</div></div><div class="kpi"><div>${usd(sm.cost_usd)}</div><div class="m">cost</div></div></div>
+    <div class="m" style="margin-bottom:4px">${sm.tokens_in} tokens in, ${sm.tokens_out} out${sm.fell_back?' · <span class="err">fell back to dense</span>':''}. Time per step (<span style="color:var(--purple)">purple</span> = waits on the LLM):</div>
+    ${steps.map(([k,v])=>`<div class="bar"><span>${esc(k)}</span><span><i class="${LLM_STEPS.has(k)?'llm':''}" style="width:${Math.max(2,100*v/mx)}%"></i></span><span>${ms(v)}</span></div>`).join('')}`}
+  if(H.length)h+=`<h2 style="margin-top:14px">Run history</h2><table><tr><th>user</th><th class="r">time</th><th class="r">calls</th><th class="r">cost</th><th class="r">leaks</th><th class="r">withheld</th><th>answer</th></tr>
+    ${H.map(r=>`<tr><td>${esc(r.user)}</td><td class="r">${ms(r.summary?.total_ms)}</td><td class="r">${r.summary?.llm_calls??''}</td><td class="r">${usd(r.summary?.cost_usd)}</td>
+    <td class="r ${r.audit?.leaks?'err':'good'}">${r.audit?r.audit.leaks:''}</td><td class="r">${r.compare?r.compare.withheld.length:''}</td>
+    <td>${(()=>{const a=r.events.find(e=>e[0]=='answer');return a?(a[1].refused?'<span class="err">refused</span>':'answered'):''})()}</td></tr>`).join('')}</table>`;
+  P.innerHTML=h||'<div class="empty">Per-step time, tokens, cost and a run history appear after you ask.</div>';
+}
+
+$('btnIndex').onclick=doIndex;$('btnReset').onclick=doReset;$('btnAsk').onclick=doAsk;$('btnAll').onclick=doAll;
+$('btnReplay').onclick=replay;$('btnClear').onclick=clearScope;$('btnFit').onclick=()=>{clearScope();autoFit=true;$('btnFit').disabled=true;fit();paint()};$('ghosts').onchange=()=>{loadGraph();setState(S.state);filterIndexLog()};$('q').onkeydown=e=>{if(e.key=='Enter'&&(e.ctrlKey||e.metaKey))doAsk()};
+/* Keyboard: Enter or Space activates anything that acts like a button, and every .go element can take focus. */
+document.addEventListener('keydown',e=>{if((e.key=='Enter'||e.key==' ')&&e.target.matches&&e.target.matches('.step,.go,#corpusH')){e.preventDefault();e.target.click()}});
+new MutationObserver(()=>document.querySelectorAll('.go:not([tabindex])').forEach(n=>{n.tabIndex=0;n.setAttribute('role','button')})).observe(document.body,{childList:true,subtree:true});
+$('corpusH').onclick=()=>toggleCorpus();
+function toggleCorpus(force){const shut=force!==undefined?force:!$('corpusH').classList.contains('shut');$('corpusH').classList.toggle('shut',shut);$('corpusH').setAttribute('aria-expanded',!shut);$('corpusBody').style.display=shut?'none':''}
+(function(){const tt=document.createElement('div');tt.id='tt';document.body.appendChild(tt);let timer=null,cur=null;
+  const hide=()=>{clearTimeout(timer);cur=null;tt.style.display='none'};
+  const arm=t=>{if(t===cur)return;hide();if(!t)return;cur=t;
+    timer=setTimeout(()=>{tt.textContent=t.dataset.tip;tt.style.display='block';const r=t.getBoundingClientRect(),w=tt.offsetWidth,h=tt.offsetHeight;
+      let y=r.bottom+8;if(y+h>innerHeight-8)y=r.top-h-8;tt.style.left=Math.min(Math.max(8,r.left),innerWidth-w-8)+'px';tt.style.top=Math.max(8,y)+'px'},350)};
+  const host=e=>e.target.closest&&e.target.closest('[data-tip]');
+  document.addEventListener('mouseover',e=>arm(host(e)));
+  document.addEventListener('focusin',e=>arm(host(e)));document.addEventListener('focusout',hide);
+  document.addEventListener('mousedown',hide);document.addEventListener('scroll',hide,true)})();
+boot();
+</script></body></html>

@@ -138,3 +138,21 @@ async def test_no_query_vector_uses_the_wrapped_index_unchanged():
     idx, base = index({"c1"}, FilterLLM(KEEP_BOTH))
     await idx.search(principal(), "q", None, 10, 7)
     assert base.calls == [(10, 7)]
+
+
+async def test_observer_sees_every_step_in_order_and_fallback_when_nothing_survives():
+    events: list[str] = []
+    idx = GraphSearchIndex(
+        FakeBase({"c1", "c2"}),
+        FakeStore({"c1", "c2"}),
+        FilterLLM(KEEP_BOTH),
+        GraphConfig(enabled=True),
+        observer=lambda step, payload: events.append(step),
+    )
+    await idx.search(principal(), "q", [1.0], 10, 0)
+    assert events == ["query", "dense", "facts", "filter", "subgraph", "seeds", "ppr", "result"]
+
+    events.clear()
+    idx.filter.llm = FilterLLM([])  # type: ignore[assignment]
+    await idx.search(principal(), "q", [1.0], 10, 0)
+    assert events == ["query", "dense", "facts", "filter", "fallback"]

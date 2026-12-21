@@ -1,0 +1,63 @@
+"""Leak audit. Replays what a query touched, step by step, against the set of chunks and phrases the user may
+NOT see (computed by an inverse ACL query, a different code path from the retrieval SQL). Pure: no I/O."""
+
+from __future__ import annotations
+
+from typing import Any
+
+Event = tuple[str, dict[str, Any]]
+
+
+def _items(ids: list[str], forbidden: dict[str, str]) -> list[str]:
+    return sorted({forbidden[i] for i in ids if i in forbidden})
+
+
+def audit(
+    events: list[Event], forbidden_chunks: dict[str, str], forbidden_phrases: dict[str, str]
+) -> list[dict[str, Any]]:
+    """One check per step that could carry hidden data. `forbidden_*` map an id to a label (source or phrase).
+    Each check lists the hidden items it found; an empty list means that step was clean."""
+    by: dict[str, dict[str, Any]] = {}
+    for step, payload in events:
+        by[step] = payload
+    checks: list[tuple[str, str, list[str]]] = []
+
+    def add(name: str, why: str, items: list[str]) -> None:
+        checks.append((name, why, items))
+
+    add(
+        "Dense candidates",
+        "documents the embedding search returned",
+        _items([h["chunk"] for h in by.get("dense", {}).get("hits", [])], forbidden_chunks),
+    )
+    add(
+        "Candidate facts",
+        "facts matched to the question",
+        _items([f["chunk"] for f in by.get("facts", {}).get("candidates", [])], forbidden_chunks),
+    )
+    add(
+        "Filter input and output",
+        "facts the LLM saw and kept",
+        _items([f["chunk"] for f in by.get("filter", {}).get("kept", [])], forbidden_chunks),
+    )
+    sub = by.get("subgraph", {})
+    add(
+        "Graph loaded for PageRank",
+        "documents and entities in the walked graph",
+        _items(sub.get("chunks", []), forbidden_chunks) + _items(sub.get("phrases", []), forbidden_phrases),
+    )
+    seeds = list(by.get("seeds", {}).get("weights", {}))
+    add(
+        "PageRank seeds",
+        "nodes the walk starts from",
+        _items(seeds, forbidden_chunks) + _items(seeds, forbidden_phrases),
+    )
+    add(
+        "Returned documents",
+        "the ranked result",
+        _items([c["chunk"] for c in by.get("result", {}).get("chunks", [])], forbidden_chunks),
+    )
+    ans = by.get("answer", {})
+    shown = list(ans.get("evidence", [])) + [c["chunk_id"] for c in ans.get("citations", [])]
+    add("Answer evidence and citations", "what the model read and cited", _items(shown, forbidden_chunks))
+    return [{"name": n, "why": w, "leaked": it, "count": len(it)} for n, w, it in checks]

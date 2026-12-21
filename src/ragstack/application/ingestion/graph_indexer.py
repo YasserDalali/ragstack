@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 
+from ragstack.application.observer import Observer
 from ragstack.domain.models import Chunk
 from ragstack.domain.ports import Embedder, GraphBatch, GraphStore, IndexedFact, Triple
 from ragstack.domain.services.graph import phrase_id
@@ -20,11 +21,13 @@ class GraphIndexer:
         store: GraphStore,
         batch_size: int = 64,
         concurrency: int = 8,
+        observer: Observer | None = None,
     ) -> None:
         self.openie = openie
         self.embedder = embedder
         self.store = store
         self.batch_size = batch_size
+        self.observer = observer
         self._slots = asyncio.Semaphore(concurrency)
 
     async def _extract(self, chunk: Chunk) -> list[Triple]:
@@ -53,10 +56,14 @@ class GraphIndexer:
                 phrase_text.setdefault(s, t.subject)
                 phrase_text.setdefault(o, t.object)
         if not pending:
+            if self.observer:
+                self.observer("embedded", {"facts": 0, "phrases": 0})
             return GraphBatch()
         fact_vecs = await self._embed([f"{t.subject} {t.predicate} {t.object}" for _, t, _, _ in pending])
         ids = list(phrase_text)
         phrase_vecs = await self._embed([phrase_text[i] for i in ids])
+        if self.observer:
+            self.observer("embedded", {"facts": len(pending), "phrases": len(ids)})
         facts = [IndexedFact(cid, t, s, o, v) for (cid, t, s, o), v in zip(pending, fact_vecs, strict=True)]
         return GraphBatch(facts, {i: (phrase_text[i], v) for i, v in zip(ids, phrase_vecs, strict=True)})
 

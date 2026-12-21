@@ -59,6 +59,8 @@ class GraphStore(Protocol):
 
     async def subgraph(self, principal: Principal) -> SubGraph: ...
 
+    async def visible_facts(self, principal: Principal) -> list[FactHit]: ...  # every visible fact, score 0
+
     async def chunks(self, principal: Principal, chunk_ids: list[str]) -> list[tuple[Chunk, str]]:
         """(chunk, source name) for the ids the principal may read; the rest are dropped."""
         ...
