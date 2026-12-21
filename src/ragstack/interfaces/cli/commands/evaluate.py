@@ -6,6 +6,7 @@ from pathlib import Path
 import typer
 
 from ragstack.application.evaluation import comparison_table, load_golden
+from ragstack.application.evaluation.index_stats import load_index_stats
 from ragstack.infrastructure.di.container import load_config
 
 from ._common import run
@@ -18,16 +19,23 @@ def evaluate(
     ),
     out: Path = typer.Option(Path("evals/runs"), help="where to write results"),
     fail_on_leak: bool = typer.Option(True, help="exit 1 when any config leaks a forbidden document"),
+    index_stats: Path | None = typer.Option(
+        None,
+        exists=True,
+        help="JSON with index_cost_usd, index_seconds, index_tokens_in, index_tokens_out; "
+        "applies to every config in this run, so run once per index",
+    ),
 ) -> None:
     """Run every config over the golden set, print the comparison table, write JSON results."""
     cases = load_golden(golden)
     configs = [load_config(p) for p in config] or [load_config(None)]
+    stats = load_index_stats(index_stats) if index_stats else None
 
     async def go(c):  # type: ignore[no-untyped-def]
         runs = []
         for cfg in configs:
             sub = c.with_config(cfg)
-            run_ = await sub.eval_runner().run(cfg.name, cfg.model_dump(), cases)
+            run_ = await sub.eval_runner().run(cfg.name, cfg.model_dump(), cases, stats)
             runs.append(run_)
             out.mkdir(parents=True, exist_ok=True)
             (out / f"{run_.id}-{cfg.name}.json").write_text(run_.model_dump_json(indent=2))

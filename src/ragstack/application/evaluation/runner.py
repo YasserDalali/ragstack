@@ -10,6 +10,7 @@ from ragstack.application.use_cases import Ask
 from ragstack.domain.models import EvalCase, EvalRun
 from ragstack.domain.ports import EvalRepository
 
+from .index_stats import merge_index_stats
 from .judge import Judge
 from .metrics import leak_rate, mrr, ndcg_at_k, recall_at_k, refusal_correct
 
@@ -43,7 +44,13 @@ class EvalRunner:
         self.repo = repo
         self.k = k
 
-    async def run(self, name: str, config: dict[str, Any], cases: list[EvalCase]) -> EvalRun:
+    async def run(
+        self,
+        name: str,
+        config: dict[str, Any],
+        cases: list[EvalCase],
+        index_stats: dict[str, float] | None = None,
+    ) -> EvalRun:
         ask = self.ask_factory()
         rows: list[dict[str, Any]] = []
         for case in cases:
@@ -123,6 +130,7 @@ class EvalRunner:
             else 0.0
         )
         metrics["cases"] = float(len(rows))
+        merge_index_stats(metrics, index_stats)
         run = EvalRun(name=name, config=config, metrics=metrics, per_case=rows)
         if self.repo is not None:
             await self.repo.save(run)
