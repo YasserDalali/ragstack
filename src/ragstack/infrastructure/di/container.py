@@ -111,6 +111,8 @@ class Container:
         if s.reranker == "llm":
             from ragstack.infrastructure.rerankers.llm import LlmReranker
 
+            if s.llm == "google" and s.google_api_key:  # flash is already the small, fast tier
+                return LlmReranker(self.llm)
             if s.anthropic_api_key:
                 from ragstack.infrastructure.llm.anthropic import AnthropicLLM
 
@@ -133,7 +135,11 @@ class Container:
             from ragstack.infrastructure.llm.openai import OpenAiLLM
 
             return OpenAiLLM(s.openai_api_key, s.openai_chat_model)
-        if s.llm not in {"scripted", "anthropic", "openai"}:
+        if s.llm == "google" and s.google_api_key:
+            from ragstack.infrastructure.llm.google import GoogleAiLLM
+
+            return GoogleAiLLM(s.google_api_key, s.google_model)
+        if s.llm not in {"scripted", "anthropic", "openai", "google"}:
             log.warning("unknown llm %r, using scripted", s.llm)
         elif s.llm != "scripted":
             log.warning("no API key for llm=%s, using the scripted offline LLM", s.llm)
@@ -144,6 +150,10 @@ class Container:
     @cached_property
     def judge_llm(self) -> LLM:
         s = self.settings
+        if s.judge_model and s.llm == "google" and s.google_api_key:
+            from ragstack.infrastructure.llm.google import GoogleAiLLM
+
+            return GoogleAiLLM(s.google_api_key, s.judge_model)
         if s.judge_model and s.anthropic_api_key:
             from ragstack.infrastructure.llm.anthropic import AnthropicLLM
 

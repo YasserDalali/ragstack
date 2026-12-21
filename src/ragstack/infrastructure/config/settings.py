@@ -27,10 +27,12 @@ class Settings(BaseSettings):
     fastembed_reranker_model: str = "Xenova/ms-marco-MiniLM-L-6-v2"
     cohere_api_key: str | None = None
 
-    llm: str = Field(default="anthropic", description="anthropic | openai | scripted")
+    llm: str = Field(default="anthropic", description="anthropic | openai | google | scripted")
     anthropic_api_key: str | None = None
     anthropic_model: str = "claude-sonnet-5-5"
-    judge_model: str | None = Field(default=None, description="defaults to the main LLM")
+    google_api_key: str | None = None
+    google_model: str = "gemini-3.5-flash-lite"
+    judge_model: str | None = Field(default=None, description="defaults to the main LLM; same provider")
 
     config_path: str | None = Field(default=None, description="YAML RetrievalConfig; defaults when unset")
     api_key: str | None = Field(default=None, description="Bearer token for the HTTP API when set")

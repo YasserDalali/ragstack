@@ -23,7 +23,8 @@ local = ["fastembed>=0.4"]
 anthropic = ["anthropic>=0.40"]
 openai = ["openai>=1.40"]
 cohere = ["cohere>=5"]
-all = ["ragstack[api,local,anthropic,openai,cohere]"]
+google = ["google-genai>=1.0"]
+all = ["ragstack[api,local,anthropic,openai,cohere,google]"]
 
 [project.scripts]
 ragstack = "ragstack.interfaces.cli.main:app"
