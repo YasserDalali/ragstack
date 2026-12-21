@@ -17,6 +17,7 @@ from ragstack.domain.models import Principal, RetrievedChunk, Scores
 from ragstack.domain.ports import LLM, ChatMessage, Completion, SearchHit
 from ragstack.domain.services.graph import graph_edges
 from ragstack.infrastructure.di.container import Container
+from ragstack.infrastructure.repositories.postgres import _chunk
 
 from .audit import Event, audit
 from .sample import Sample
@@ -102,6 +103,31 @@ def _evidence(h: SearchHit) -> RetrievedChunk:
     )
 
 
+async def grade_and_answer(
+    c: Container,
+    meter: Meter,
+    question: str,
+    evidence: list[RetrievedChunk],
+    observe: Callable[[str, dict[str, Any]], Any],
+) -> None:
+    """Grade the evidence, then write a cited answer. Both methods end the same way."""
+    score, reason, _, _ = await EvidenceGrader(meter).grade(question, evidence)
+    observe("grade", {"score": score, "reason": reason, "raw": meter.last})
+    ans, _, _ = await GroundedAnswerer(meter, c.config.generation).answer(question, evidence, score)
+    observe(
+        "answer",
+        {
+            "text": ans.text,
+            "refused": ans.refused,
+            "reason": ans.refusal_reason,
+            "evidence": ans.evidence,
+            "citations": [
+                {"index": x.index, "chunk_id": x.chunk_id, "source": x.source_name} for x in ans.citations
+            ],
+        },
+    )
+
+
 class Lab:
     def __init__(self, container: Container, sample: Sample) -> None:
         self.c = container
@@ -109,7 +135,7 @@ class Lab:
         self._busy = asyncio.Lock()
 
     # ---- plumbing ----------------------------------------------------------------------------
-    async def _rows(self, sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
+    async def rows(self, sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
         assert self.c.pool is not None
         async with self.c.pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
             await cur.execute(sql, params)
@@ -152,14 +178,15 @@ class Lab:
     # ---- state and reset ---------------------------------------------------------------------
     async def state(self) -> dict[str, Any]:
         t = {"t": self.sample.tenant}
-        counts = (await self._rows(_COUNTS, t))[0]
-        indexed = {r["name"]: r["facts"] for r in await self._rows(_DOCS, t)}
+        counts = (await self.rows(_COUNTS, t))[0]
+        indexed = {r["name"]: r["facts"] for r in await self.rows(_DOCS, t)}
         docs = [
             {
                 "name": d.name,
                 "title": d.title,
                 "acl": d.acl,
                 "indexed": d.name in indexed,
+                "graph": indexed.get(d.name, 0) > 0,
                 "facts": indexed.get(d.name, 0),
             }
             for d in self.sample.docs
@@ -174,12 +201,26 @@ class Lab:
             "DELETE FROM group_members WHERE tenant_id = %(t)s",
             "DELETE FROM users WHERE tenant_id = %(t)s",
         ):
-            await self._rows(sql, t)
+            await self.rows(sql, t)
         return await self.state()
 
     # ---- indexing ----------------------------------------------------------------------------
-    def index(self, acls: set[str] | None = None) -> AsyncIterator[tuple[str, dict[str, Any]]]:
-        """Index the sample. `acls` (e.g. {"everyone", "group:g1"}) limits it to those access groups."""
+    async def _backfill(self, name: str, indexer: GraphIndexer) -> int:
+        """Add the graph to a document that was indexed for hybrid search only."""
+        rows = await self.rows(
+            "SELECT c.* FROM chunks c JOIN documents d ON d.id = c.document_id WHERE d.tenant_id = %(t)s "
+            "AND d.source_name = %(n)s AND d.deleted_at IS NULL ORDER BY c.idx",
+            {"t": self.sample.tenant, "n": name},
+        )
+        chunks = [_chunk(r) for r in rows]
+        await indexer.save(self.sample.tenant, await indexer.prepare(self.sample.tenant, chunks))
+        return len(chunks)
+
+    def index(
+        self, acls: set[str] | None = None, graph: bool = True
+    ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
+        """Index the sample. `acls` (e.g. {"everyone", "group:g1"}) limits it to those access groups.
+        `graph=False` embeds and stores chunks only, which is quick and needs no LLM."""
 
         async def work(emit: Emit) -> None:
             s, c = self.sample, self.c
@@ -191,7 +232,13 @@ class Lab:
 
             indexer = GraphIndexer(OpenIE(meter, observer=tag), c.embedder, c.graph_store, observer=tag)
             pipeline = IngestionPipeline(
-                c.parsers, c.embedder, c.documents, c.chunks, None, c.config.chunking, graph=indexer
+                c.parsers,
+                c.embedder,
+                c.documents,
+                c.chunks,
+                None,
+                c.config.chunking,
+                graph=indexer if graph else None,
             )
             before = await self.state()
             docs = [d for d in s.docs if acls is None or d.acl in acls]
@@ -199,11 +246,16 @@ class Lab:
             for u in s.users:
                 await c.access.ensure_user(s.tenant, u.id, list(u.groups))
             emit("users", {"users": [u.id for u in s.users]})
-            existing = {d["name"] for d in before["docs"] if d["indexed"]}
+            done = {d["name"]: d for d in before["docs"] if d["indexed"]}
             for d in docs:
                 current["doc"] = d.name
-                if d.name in existing:
+                if d.name in done and (not graph or done[d.name]["graph"]):
                     emit("doc_skip", {"doc": d.name})
+                    continue
+                if d.name in done:  # stored for hybrid search, graph still missing
+                    emit("doc_start", {"doc": d.name, "acl": d.acl, "text": d.text})
+                    n = await self._backfill(d.name, indexer)
+                    emit("doc_done", {"doc": d.name, "chunks": n, "state": await self.state()})
                     continue
                 emit("doc_start", {"doc": d.name, "acl": d.acl, "text": d.text})
                 _, chunks = await pipeline.ingest(d.path, s.tenant, d.grants())
@@ -216,10 +268,10 @@ class Lab:
     async def hidden_from(self, principal: Principal) -> tuple[dict[str, str], dict[str, str]]:
         """(chunk id -> source, phrase id -> text) of everything this principal may NOT see."""
         p = {"t": principal.tenant_id, "user": principal.user_id, "groups": sorted(principal.group_ids)}
-        chunks = {r["id"]: r["source_name"] for r in await self._rows(_FORBIDDEN_CHUNKS, p)}
+        chunks = {r["id"]: r["source_name"] for r in await self.rows(_FORBIDDEN_CHUNKS, p)}
         phrases = {
             r["id"]: r["text"]
-            for r in await self._rows(
+            for r in await self.rows(
                 _FORBIDDEN_PHRASES, {"t": principal.tenant_id, "forbidden": list(chunks)}
             )
         }
@@ -227,7 +279,7 @@ class Lab:
 
     async def oracle(self) -> Principal:
         """Everyone plus every group that has members: what an unrestricted reader would see."""
-        rows = await self._rows(
+        rows = await self.rows(
             "SELECT DISTINCT group_id FROM group_members WHERE tenant_id = %(t)s", {"t": self.sample.tenant}
         )
         return Principal(
@@ -255,24 +307,7 @@ class Lab:
             hits = await index.search(principal, question, vector, c.config.search.dense_k, 0)
             if answer:
                 evidence = [_evidence(h) for h in hits[:QA_K]]
-                score, reason, _, _ = await EvidenceGrader(meter).grade(question, evidence)
-                observe("grade", {"score": score, "reason": reason, "raw": meter.last})
-                ans, _, _ = await GroundedAnswerer(meter, c.config.generation).answer(
-                    question, evidence, score
-                )
-                observe(
-                    "answer",
-                    {
-                        "text": ans.text,
-                        "refused": ans.refused,
-                        "reason": ans.refusal_reason,
-                        "evidence": ans.evidence,
-                        "citations": [
-                            {"index": x.index, "chunk_id": x.chunk_id, "source": x.source_name}
-                            for x in ans.citations
-                        ],
-                    },
-                )
+                await grade_and_answer(c, meter, question, evidence, observe)
             run_ms = events[-1][1]["t_ms"] if events else 0
             forbidden_chunks, forbidden_phrases = await self.hidden_from(principal)
             checks = audit(events, forbidden_chunks, forbidden_phrases)

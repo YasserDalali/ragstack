@@ -61,3 +61,41 @@ def audit(
     shown = list(ans.get("evidence", [])) + [c["chunk_id"] for c in ans.get("citations", [])]
     add("Answer evidence and citations", "what the model read and cited", _items(shown, forbidden_chunks))
     return [{"name": n, "why": w, "leaked": it, "count": len(it)} for n, w, it in checks]
+
+
+def audit_hybrid(events: list[Event], forbidden_chunks: dict[str, str]) -> list[dict[str, Any]]:
+    """Hybrid retrieval: each list a step produced, checked against what the user may not see."""
+    by: dict[str, dict[str, Any]] = {}
+    for step, payload in events:
+        by[step] = payload
+    ans = by.get("answer", {})
+    shown = list(ans.get("evidence", [])) + [c["chunk_id"] for c in ans.get("citations", [])]
+    checks = [
+        ("Map points", "documents drawn on the map", by.get("map", {}).get("ids", [])),
+        (
+            "Dense candidates",
+            "documents the embedding search returned",
+            [h["chunk"] for h in by.get("dense", {}).get("hits", [])],
+        ),
+        (
+            "Sparse candidates",
+            "documents the keyword search returned",
+            [h["chunk"] for h in by.get("sparse", {}).get("hits", [])],
+        ),
+        (
+            "Fused ranking",
+            "documents after rank fusion",
+            [h["chunk"] for h in by.get("fuse", {}).get("chunks", [])],
+        ),
+        (
+            "Returned documents",
+            "the ranked result",
+            [h["chunk"] for h in by.get("result", {}).get("chunks", [])],
+        ),
+        ("Answer evidence and citations", "what the model read and cited", shown),
+    ]
+    out = []
+    for name, why, ids in checks:
+        items = _items(list(ids), forbidden_chunks)
+        out.append({"name": name, "why": why, "leaked": items, "count": len(items)})
+    return out

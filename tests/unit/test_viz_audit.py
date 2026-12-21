@@ -35,3 +35,18 @@ def test_hidden_chunk_in_result_and_phrase_in_graph_are_named():
     assert got["Graph loaded for PageRank"]["leaked"] == ["The Helix Foundation"]
     assert got["Answer evidence and citations"]["count"] == 1
     assert got["Dense candidates"]["count"] == 0
+
+
+def test_hybrid_audit_flags_a_hidden_document_in_any_list():
+    from ragstack.interfaces.viz.audit import audit_hybrid
+
+    events = [
+        ("map", {"ids": ["c1", "secret"]}),
+        ("dense", {"hits": [{"chunk": "c1"}]}),
+        ("sparse", {"hits": []}),
+        ("fuse", {"chunks": [{"chunk": "c1"}]}),
+        ("result", {"chunks": [{"chunk": "c1"}]}),
+    ]
+    checks = {c["name"]: c for c in audit_hybrid(events, {"secret": "board.md"})}
+    assert checks["Map points"]["leaked"] == ["board.md"]
+    assert sum(c["count"] for c in checks.values()) == 1

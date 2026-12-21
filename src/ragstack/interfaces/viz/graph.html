@@ -155,10 +155,13 @@ button.armed{background:var(--red);color:#fff}
 @media (max-width:1000px){body{height:auto;overflow:auto}#app{display:block}.col{overflow:visible}#center{height:82vh;min-height:560px}#right{padding-bottom:16px}#dock{position:static;margin:0;padding:10px 0 16px;background:none}}
 </style></head><body>
 <header>
+  <a href="/#graph" style="color:#007AFF;text-decoration:none;font-weight:500;font-size:15px">‹ Projects</a>
   <h1>HippoRAG 2 lab</h1>
   <div class="chips" id="chips"></div>
   <span class="m" id="tenant"></span>
+  <button data-settings aria-label="Settings" title="Settings" style="width:34px;height:34px;padding:0;background:none;border:0;color:#007AFF;font-size:20px;cursor:pointer">⚙</button>
 </header>
+<script src="/static/shared.js"></script>
 <div id="app">
   <aside id="left" class="col">
     <section>
@@ -225,7 +228,9 @@ const $=id=>document.getElementById(id),NS='http://www.w3.org/2000/svg';
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const ms=n=>n==null?'':n>=1000?(n/1000).toFixed(2)+' s':Math.round(n)+' ms';
 const usd=n=>n?'$'+(n<.01?n.toFixed(5):n.toFixed(4)):'n/a';
-const get=p=>fetch(p).then(r=>r.json());
+const PROJ=new URLSearchParams(location.search).get('project')||'';
+const P=u=>PROJ?u+(u.includes('?')?'&':'?')+'project='+encodeURIComponent(PROJ):u;
+const get=p=>fetch(P(p)).then(r=>r.json());
 const el=(t,a={},p)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);p&&p.appendChild(e);return e};
 
 const T=n=>(S.titleOf&&S.titleOf[n])||n;
@@ -242,14 +247,14 @@ const aclOf=name=>(S.sample?.docs||[]).find(d=>d.name==name)?.acl||'everyone';
 /* Before any live indexing run in this page there is no log, so show what the selected user can read of the index. */
 function indexSummary(){
   const P=$('p-index');if(!S.state||P.querySelector('.card[data-acl]'))return;
-  const ds=S.state.docs.filter(d=>d.indexed&&(readable(d.acl)||$('ghosts').checked)),facts=ds.reduce((a,d)=>a+d.facts,0);
+  const ds=S.state.docs.filter(d=>d.graph&&(readable(d.acl)||$('ghosts').checked)),facts=ds.reduce((a,d)=>a+d.facts,0);
   P.innerHTML=ds.length?`<div class="card"><h4><span>What <span class="raw">${esc(S.user)}</span> can see of the index</span><span></span></h4><div class="m">${ds.length} of ${S.state.documents} documents, ${facts} facts. Press Index sample to watch indexing run live.</div></div>`+
     ds.map(d=>`<div class="card go" data-label="${esc(d.title||d.name)}"><h4><span>${esc(d.title||d.name)}</span><span>${d.facts} facts</span></h4><div class="m">who can read it: <b>${esc(d.acl)}</b></div></div>`).join(''):empty('index');
 }
 function filterIndexLog(){indexSummary();document.querySelectorAll('#p-index .card[data-acl]').forEach(c=>c.style.display=readable(c.dataset.acl)||$('ghosts').checked?'':'none')}
 const groupTitle=a=>a=='everyone'?'Everyone':'Group '+a.replace('group:','');
 const groupHint=a=>a=='everyone'?'Readable by every user, even one with no groups.':'Readable only by members of '+a.replace('group:','')+'.';
-function updateIndexBtn(){const n=(S.state?.docs||[]).filter(d=>S.sel&&S.sel.has(d.acl)&&!d.indexed).length;
+function updateIndexBtn(){const n=(S.state?.docs||[]).filter(d=>S.sel&&S.sel.has(d.acl)&&!d.graph).length;
   $('btnIndex').textContent=!S.sel||!S.sel.size?'Tick a group':n?`Index ${n} document${n==1?'':'s'}`:'All indexed';
   if(!S.busy)$('btnIndex').disabled=!S.sel||!S.sel.size||!n}
 function setState(st){
@@ -259,13 +264,13 @@ function setState(st){
   const by={};st.docs.forEach(d=>(by[d.acl]=by[d.acl]||[]).push(d));
   const keys=Object.keys(by).sort((x,y)=>x=='everyone'?-1:y=='everyone'?1:x.localeCompare(y));
   if(!S.sel)S.sel=new Set(keys);
-  const row=d=>`<div class="doc ${d.indexed?'go':''} ${readable(d.acl)||$('ghosts').checked?'':'lock'}" data-label="${esc(d.title||d.name)}"><span class="dot ${d.indexed?'on':''}"></span><span class="nm" title="${esc(d.name)}">${esc(d.title||d.name)}</span>
-    <span class="badge ${d.acl.includes('everyone')?'pub':'grp'}" title="${esc(d.acl)}">${d.acl=='everyone'?'all':esc(d.acl.replace('group:',''))}</span><span class="m">${!readable(d.acl)&&!$('ghosts').checked?'no access':d.indexed?d.facts+' facts':'-'}</span></div>`;
-  $('docs').innerHTML=keys.map(a=>{const ds=by[a],n=ds.filter(d=>d.indexed).length;
+  const row=d=>`<div class="doc ${d.graph?'go':''} ${readable(d.acl)||$('ghosts').checked?'':'lock'}" data-label="${esc(d.title||d.name)}"><span class="dot ${d.graph?'on':''}"></span><span class="nm" title="${esc(d.name)}">${esc(d.title||d.name)}</span>
+    <span class="badge ${d.acl.includes('everyone')?'pub':'grp'}" title="${esc(d.acl)}">${d.acl=='everyone'?'all':esc(d.acl.replace('group:',''))}</span><span class="m">${!readable(d.acl)&&!$('ghosts').checked?'no access':d.graph?d.facts+' facts':'-'}</span></div>`;
+  $('docs').innerHTML=keys.map(a=>{const ds=by[a],n=ds.filter(d=>d.graph).length;
     return `<div class="grp"><label class="gh" data-tip="${esc(groupHint(a))} Tick it to include this group when you press Index."><input type="checkbox" data-acl="${esc(a)}" ${S.sel.has(a)?'checked':''}><span class="gt">${esc(groupTitle(a))}</span><span class="m">${n}/${ds.length} indexed</span></label><div class="gb">${ds.map(row).join('')}</div></div>`}).join('');
   updateIndexBtn();
-  $('corpusSum').textContent=`${st.docs.filter(d=>d.indexed).length}/${st.docs.length} indexed`;
-  const done=st.docs.filter(d=>d.indexed).length;$('prog').style.width=(100*done/st.docs.length)+'%';
+  $('corpusSum').textContent=`${st.docs.filter(d=>d.graph).length}/${st.docs.length} indexed`;
+  const done=st.docs.filter(d=>d.graph).length;$('prog').style.width=(100*done/st.docs.length)+'%';
 }
 async function boot(){
   const s=await get('/api/sample');S.sample=s;S.titleOf=Object.fromEntries(s.docs.map(d=>[d.name,d.title]));$('tenant').textContent='tenant: '+s.tenant;
@@ -276,7 +281,7 @@ async function boot(){
   $('presets').onclick=e=>{const b=e.target.closest('.preset');if(b){$('q').value=s.questions[b.dataset.i].text;[...$('presets').children].forEach(c=>c.classList.toggle('sel',c===b))}};
   $('q').value=s.questions[0]?.text||'';$('presets').children[0]?.classList.add('sel');
   $('docs').onchange=e=>{const c=e.target.closest('input[data-acl]');if(c){c.checked?S.sel.add(c.dataset.acl):S.sel.delete(c.dataset.acl);updateIndexBtn()}};
-  setState(s.state);if(s.state.facts>0&&s.state.docs.every(d=>d.indexed))toggleCorpus(true);markPersona();buildSteps();buildTabs();await loadGraph();showTab(s.state.facts?'steps':'index');
+  setState(s.state);if(s.state.facts>0&&s.state.docs.every(d=>d.graph))toggleCorpus(true);markPersona();buildSteps();buildTabs();await loadGraph();showTab(s.state.facts?'steps':'index');
 }
 const markPersona=()=>{document.querySelectorAll('#persona label').forEach(l=>l.classList.toggle('sel',l.dataset.u==S.user));$('btnAsk').textContent='Ask as '+S.user};
 
@@ -567,7 +572,7 @@ async function replay(){
 /* ---------- streaming ---------- */
 function stream(url,on){
   return new Promise(res=>{
-    const es=new EventSource(url),end=()=>{es.close();res()};
+    const es=new EventSource(P(url)),end=()=>{es.close();res()};
     for(const n of Object.keys(on).filter(k=>k!='error'))es.addEventListener(n,e=>on[n](JSON.parse(e.data)));
     es.addEventListener('done',end);
     es.addEventListener('error',e=>{if(e.data){const d=JSON.parse(e.data);(on.error||(()=>{}))(d)}end()});
@@ -602,7 +607,7 @@ async function doReset(){
   const b=$('btnReset');
   if(!b.dataset.armed){b.dataset.armed=1;b.classList.add('armed');b.textContent='Click again to delete';setTimeout(()=>{delete b.dataset.armed;b.classList.remove('armed');b.textContent='Reset'},3500);return}
   delete b.dataset.armed;b.classList.remove('armed');b.textContent='Reset';
-  busy(true);setState(await (await fetch('/api/reset',{method:'POST'})).json());
+  busy(true);setState(await (await fetch(P('/api/reset'),{method:'POST'})).json());
   S.run=null;S.runs={};S.history=[];S.indexRun=null;buildTabs();buildSteps();marks={};await loadGraph();busy(false);showTab('index');
 }
 

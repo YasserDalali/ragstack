@@ -25,6 +25,9 @@ openai = ["openai>=1.40"]
 cohere = ["cohere>=5"]
 google = ["google-genai>=1.0"]
 all = ["ragstack[api,local,anthropic,openai,cohere,google]"]
+viz = [
+    "umap-learn>=0.5.6",
+]
 
 [project.scripts]
 ragstack = "ragstack.interfaces.cli.main:app"
@@ -41,6 +44,7 @@ dev = [
     "fastapi>=0.115",
     "python-multipart>=0.0.9",
     "reportlab>=4",
+    "umap-learn>=0.5.6",
 ]
 
 [tool.uv.sources]

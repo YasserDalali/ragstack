@@ -1,0 +1,284 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hybrid retrieval</title><link rel="stylesheet" href="/static/shared.css">
+<style>
+body{display:flex;flex-direction:column;height:100vh;overflow:hidden}
+#app{flex:1;min-height:0;display:grid;grid-template-columns:1fr 400px;gap:16px;padding:16px}
+#stage{position:relative;overflow:hidden;min-height:0}
+#map{width:100%;height:100%;display:block;touch-action:none;cursor:grab}#map.drag{cursor:grabbing}
+.pt{cursor:pointer;transition:opacity .15s}
+.lbl{font-size:12px;font-weight:600;paint-order:stroke;stroke:#fff;stroke-width:3.5px;pointer-events:none;fill:#1C1C1E}
+.float{position:absolute;display:flex;gap:6px;align-items:center}
+#chips{top:14px;left:14px;right:14px;flex-wrap:wrap}
+.chip{border:0;border-radius:99px;padding:6px 13px;min-height:32px;background:#fffffff0;box-shadow:var(--shadow);cursor:pointer;font-size:13px;font-weight:600;color:var(--muted-foreground)}
+.chip small{font-weight:500;margin-left:5px;font-variant-numeric:tabular-nums}
+.chip.done{color:var(--foreground)}.chip[aria-pressed=true]{background:var(--primary);color:#fff}
+.chip:disabled{opacity:.45;cursor:default}
+#legend{bottom:14px;left:14px;flex-wrap:wrap;max-width:60%}
+#note{bottom:14px;right:14px;text-align:right;max-width:38%}
+#legend span,#note{background:#fffffff0;border-radius:10px;padding:5px 10px;box-shadow:var(--shadow);font-size:12px;color:var(--muted-foreground)}
+#legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+#side{display:grid;grid-template-rows:auto 1fr;gap:16px;min-height:0}
+.ask{padding:16px;display:grid;gap:12px}
+.tryrow{display:flex;gap:6px;flex-wrap:wrap}
+.tryrow button{border:0;background:var(--secondary);border-radius:99px;padding:5px 11px;font-size:12.5px;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tryrow button:hover{background:#dcdce2}
+.panel{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.panel .seg{margin:12px 12px 0}
+#pane{overflow:auto;padding:6px 16px 16px;flex:1}
+.item{display:grid;grid-template-columns:26px 1fr auto;gap:2px 10px;padding:11px 0;cursor:pointer;border-radius:8px}
+.item:hover .ti{color:var(--primary)}
+.item .n{grid-row:1/3;width:24px;height:24px;border-radius:50%;background:var(--secondary);display:grid;place-items:center;font-size:12px;font-weight:700}
+.item .ti{font-weight:600;font-size:14px}.item .sc{font-size:12px;color:var(--muted-foreground);font-variant-numeric:tabular-nums}
+.item .tx{grid-column:2/4;font-size:13px;color:var(--muted-foreground);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.item.sel{background:#007AFF12}
+.big{font-size:34px;font-weight:700;letter-spacing:-.02em}
+.empty{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center}
+.empty .card{padding:26px;max-width:380px;display:grid;gap:12px;justify-items:center}
+.bar{height:6px;border-radius:9px;background:var(--muted);width:100%;overflow:hidden}.bar i{display:block;height:100%;background:var(--primary);width:0;transition:width .3s}
+.check{display:flex;gap:10px;padding:9px 0;align-items:flex-start}.check .ok{color:var(--success)}.check .bad{color:var(--destructive)}
+.cite{display:inline-grid;place-items:center;min-width:18px;height:18px;border-radius:5px;background:#007AFF1c;color:#0058C4;font-size:11px;font-weight:700;padding:0 4px;margin:0 1px}
+#tip{position:fixed;display:none;max-width:290px;background:#1C1C1EEB;color:#fff;border-radius:10px;padding:9px 12px;font-size:12.5px;z-index:30;pointer-events:none}
+#tip b{display:block;margin-bottom:2px}
+@media (max-width:980px){body{height:auto;overflow:auto}#app{grid-template-columns:1fr}#stage{height:70vh}}
+</style></head><body>
+<header class="app-header">
+  <div class="crumbs"><a href="/#hybrid">‹ Projects</a><span class="muted">/</span><span id="ptitle">Hybrid</span><span class="badge blue">Hybrid</span></div>
+  <span class="grow"></span>
+  <label class="sm muted" for="user">Ask as</label>
+  <select class="select" id="user" style="width:170px" aria-label="Ask as user"></select>
+  <button class="btn ghost icon" data-settings aria-label="Settings" title="Settings"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+</header>
+<div id="app">
+  <section class="card" id="stage" aria-label="Map of documents">
+    <svg id="map" role="img" aria-label="Documents placed by semantic similarity"></svg>
+    <div class="float" id="chips" role="group" aria-label="Retrieval steps"></div>
+    <div class="float" id="legend"></div>
+    <div id="note" class="float"></div>
+    <div class="empty" id="empty" hidden></div>
+  </section>
+  <div id="side">
+    <section class="card ask">
+      <textarea class="input" id="q" rows="3" placeholder="Ask something about this project" aria-label="Question"></textarea>
+      <div class="tryrow" id="tries"></div>
+      <label class="switch"><input type="checkbox" id="optAnswer" checked> Write an answer</label>
+      <div style="display:flex;gap:8px"><button class="btn" id="ask" style="flex:1">Ask</button><button class="btn secondary" id="askAll" title="Ask the same question as every user, one after another">All users</button></div>
+    </section>
+    <section class="card panel">
+      <div class="seg" id="tabs" role="tablist"><button data-t="steps" role="tab" aria-selected="true">Steps</button><button data-t="answer" role="tab">Answer</button><button data-t="audit" role="tab">Access check</button></div>
+      <div id="pane" aria-live="polite"></div>
+    </section>
+  </div>
+</div>
+<div id="tip"></div>
+<script src="/static/shared.js"></script>
+<script>
+const {$, esc, json, withProject, toast} = RS;
+const PAL = ['#007AFF', '#AF52DE', '#FF9500', '#34C759', '#FF2D55', '#5AC8FA'];
+const S = {users: [], user: '', docs: {}, map: {}, runs: {}, step: 'result', tab: 'steps', sel: null, view: {k: 1, x: 0, y: 0}, busy: false, state: null, colors: {}};
+const STEPS = [['embed', 'Embed'], ['dense', 'Dense'], ['sparse', 'Keyword'], ['fuse', 'Fuse'], ['rerank', 'Rerank'], ['result', 'Result']];
+const run = () => S.runs[S.user];
+const title = (src) => (S.docs[src] || {}).title || src;
+const fmt = (n) => (n == null ? '' : n.toFixed(n < 1 ? 3 : 2));
+
+// ---------- loading ----------
+async function boot() {
+  const s = await json(withProject('/api/sample'));
+  S.docs = Object.fromEntries(s.docs.map((d) => [d.name, d])); S.users = s.users; S.state = s.state;
+  const acls = [...new Set(s.docs.map((d) => d.acl))].sort();
+  acls.forEach((a, i) => (S.colors[a] = a === 'everyone' ? '#8E8E93' : PAL[i % PAL.length]));
+  $('#ptitle').textContent = RS.project || 'Hybrid';
+  $('#user').innerHTML = s.users.map((u) => `<option value="${esc(u.id)}">${esc(u.id)}${u.groups.length ? ' · ' + esc(u.groups.join(', ')) : ''}</option>`).join('');
+  S.user = (s.users[0] || {}).id || '';
+  $('#tries').innerHTML = (s.questions || []).slice(0, 3).map((x) => `<button title="${esc(x.text)}">${esc(x.text)}</button>`).join('');
+  $('#legend').innerHTML = acls.map((a) => `<span><i style="background:${S.colors[a]}"></i>${esc(a)}</span>`).join('');
+  await refresh();
+}
+async function refresh() {
+  S.state = await json(withProject('/api/state'));
+  if (!S.state.chunks) return renderEmpty();
+  $('#empty').hidden = true;
+  if (!S.user) return;
+  if (!S.map[S.user]) {
+    $('#note').textContent = 'Building the map...';
+    S.map[S.user] = await json(withProject('/api/hybrid-map', {user: S.user}));
+  }
+  fit(); draw(); chips(); pane(); note();
+}
+function renderEmpty() {
+  const pending = S.state.docs.length - S.state.docs.filter((d) => d.indexed).length;
+  const e = $('#empty'); e.hidden = false;
+  e.innerHTML = `<div class="card"><div style="font-size:19px;font-weight:600">Index this project</div>
+    <p class="muted sm">${pending} documents are not indexed yet. Hybrid indexing embeds each one and stores it. It needs no LLM and takes seconds.</p>
+    <div class="bar" id="ibar" hidden><i></i></div><button class="btn" id="indexGo">Index ${pending} documents</button></div>`;
+  $('#note').textContent = ''; $('#map').innerHTML = ''; $('#chips').innerHTML = '';
+}
+function indexNow() {
+  const b = $('#indexGo'); b.disabled = true; b.innerHTML = '<span class="spin"></span> Indexing'; $('#ibar').hidden = false;
+  const es = new EventSource(withProject('/api/index', {graph: false})); let total = 1, n = 0;
+  es.addEventListener('start', (e) => (total = Math.max(1, JSON.parse(e.data).docs)));
+  es.addEventListener('doc_done', () => ($('#ibar i').style.width = (++n / total) * 100 + '%'));
+  es.addEventListener('doc_skip', () => ($('#ibar i').style.width = (++n / total) * 100 + '%'));
+  es.addEventListener('error', (e) => { if (e.data) toast(JSON.parse(e.data).message); });
+  es.addEventListener('done', async () => { es.close(); S.map = {}; await refresh(); toast('Indexed'); });
+}
+
+// ---------- the map ----------
+const NS = 'http://www.w3.org/2000/svg';
+function fit() { S.view = {k: 1, x: 0, y: 0}; }
+function geom() {
+  const r = $('#map').getBoundingClientRect(), base = Math.min(r.width, r.height) / 3.2;
+  return {w: r.width, h: r.height, s: base * S.view.k, cx: r.width / 2 + S.view.x, cy: r.height / 2 + S.view.y};
+}
+function marks() {  // which points stand out for the selected step
+  const r = run(); const out = {};
+  if (!r) return out;
+  const ev = r.ev, put = (list, kind) => (list || []).forEach((h, i) => (out[h.chunk] = {kind, n: h.rank ?? i + 1}));
+  if (S.step === 'dense') put(ev.dense && ev.dense.hits, 'dense');
+  if (S.step === 'sparse') put(ev.sparse && ev.sparse.hits, 'sparse');
+  if (S.step === 'fuse') put(ev.fuse && ev.fuse.chunks.slice(0, 10), 'fuse');
+  if (S.step === 'rerank') put(ev.rerank && ev.rerank.chunks.slice(0, 10), 'fuse');
+  if (S.step === 'result') put(ev.result && ev.result.chunks, 'result');
+  return out;
+}
+function draw() {
+  const m = S.map[S.user], svg = $('#map'); if (!m) return;
+  const g = geom(), mk = marks(), r = run(), anyMark = Object.keys(mk).length > 0;
+  const P = (x, y) => [g.cx + x * g.s, g.cy + y * g.s];
+  const kindColor = {dense: '#007AFF', sparse: '#FF9500', fuse: '#AF52DE', result: '#007AFF'};
+  let h = '';
+  const q = r && r.ev.embed && r.ev.embed.point;
+  if (q && mk && S.step === 'result') for (const id of Object.keys(mk)) {
+    const n = m.nodes.find((v) => v.id === id); if (!n) continue;
+    const [x1, y1] = P(n.x, n.y), [x0, y0] = P(q[0], q[1]);
+    h += `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="#007AFF" stroke-opacity=".35" stroke-dasharray="4 4"/>`;
+  }
+  let labels = '';
+  for (const n of m.nodes) {
+    const [x, y] = P(n.x, n.y), hit = mk[n.id], base = S.colors[(S.docs[n.source] || {}).acl] || '#8E8E93';
+    const dim = anyMark && !hit ? 0.22 : 1, sel = S.sel === n.id;
+    if (hit) h += `<circle cx="${x}" cy="${y}" r="${hit.kind === 'result' ? 15 : 12}" fill="${kindColor[hit.kind]}" fill-opacity=".16" stroke="${kindColor[hit.kind]}" stroke-width="2"/>`;
+    h += `<circle class="pt" data-id="${esc(n.id)}" cx="${x}" cy="${y}" r="${hit ? 7 : 5.5}" fill="${base}" opacity="${dim}" ${sel ? 'stroke="#1C1C1E" stroke-width="2.5"' : 'stroke="#fff" stroke-width="1.5"'}/>`;
+    const flip = x > g.w - 190, ax = flip ? 'end' : 'start', dx = flip ? -12 : 12;
+    if (hit) labels += `<text class="lbl" text-anchor="${ax}" x="${x + dx}" y="${y - 10}">${hit.n}. ${esc(n.label.slice(0, 30))}</text>`;
+    else if (sel) labels += `<text class="lbl" text-anchor="${ax}" x="${x + dx}" y="${y - 9}">${esc(n.label.slice(0, 30))}</text>`;
+  }
+  if (q) { const [x, y] = P(q[0], q[1]);
+    h += `<g transform="translate(${x},${y})"><circle r="17" fill="#FF3B30" fill-opacity=".14"/><path d="M0-9l2.6 5.6 6.1.7-4.5 4.2 1.2 6-5.4-3-5.4 3 1.2-6-4.5-4.2 6.1-.7z" fill="#FF3B30" stroke="#fff" stroke-width="1.2"/></g><text class="lbl" text-anchor="${x > g.w - 190 ? 'end' : 'start'}" x="${x > g.w - 190 ? x - 14 : x + 14}" y="${y + 22}">Your question</text>`; }
+  svg.innerHTML = h + labels;
+}
+$('#map').addEventListener('wheel', (e) => {
+  e.preventDefault(); const r = $('#map').getBoundingClientRect(), v = S.view, f = Math.exp(-e.deltaY * 0.0016);
+  const k = Math.min(8, Math.max(.5, v.k * f)), px = e.clientX - r.left - r.width / 2, py = e.clientY - r.top - r.height / 2;
+  v.x = px - ((px - v.x) * k) / v.k; v.y = py - ((py - v.y) * k) / v.k; v.k = k; draw();
+}, {passive: false});
+let drag = null;
+$('#map').addEventListener('pointerdown', (e) => { if (e.target.closest('.pt')) return; drag = {x: e.clientX, y: e.clientY, vx: S.view.x, vy: S.view.y, moved: false}; $('#map').setPointerCapture(e.pointerId); $('#map').classList.add('drag'); });
+$('#map').addEventListener('pointermove', (e) => { if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true; S.view.x = drag.vx + dx; S.view.y = drag.vy + dy; draw(); });
+$('#map').addEventListener('pointerup', () => { if (drag && !drag.moved && S.sel) { S.sel = null; draw(); pane(); } drag = null; $('#map').classList.remove('drag'); });
+$('#map').addEventListener('click', (e) => { const p = e.target.closest('.pt'); if (p) pick(p.dataset.id); });
+$('#map').addEventListener('mouseover', (e) => { const p = e.target.closest('.pt'); const t = $('#tip'); if (!p) { t.style.display = 'none'; return; }
+  const n = S.map[S.user].nodes.find((v) => v.id === p.dataset.id); t.innerHTML = `<b>${esc(n.label)}</b>${esc(n.text.slice(0, 180))}`; t.style.display = 'block'; });
+$('#map').addEventListener('mousemove', (e) => { const t = $('#tip'); t.style.left = Math.min(e.clientX + 14, innerWidth - 310) + 'px'; t.style.top = e.clientY + 16 + 'px'; });
+$('#map').addEventListener('mouseleave', () => ($('#tip').style.display = 'none'));
+function pick(id) { S.sel = S.sel === id ? null : id; draw(); pane(); const el = document.querySelector(`.item[data-id="${CSS.escape(id)}"]`); if (el) el.scrollIntoView({block: 'nearest'}); }
+function note() {
+  const m = S.map[S.user]; if (!m) return;
+  const how = m.method === 'umap' ? 'UMAP' : 'PCA (add umap-learn for UMAP)';
+  $('#note').innerHTML = `${how} map of ${m.nodes.length} documents${m.hidden ? ` · ${m.hidden} hidden from ${esc(S.user)}` : ''}`;
+  $('#note').title = 'Closer on the map means closer in meaning. Only documents this user can read take part in the fit, so hidden ones cannot shape it.';
+}
+
+// ---------- steps, answer, audit ----------
+function chips() {
+  const r = run(), ev = (r && r.ev) || {};
+  $('#chips').innerHTML = STEPS.filter(([k]) => k !== 'rerank' || (ev.rerank && ev.rerank.enabled)).map(([k, l]) => {
+    const done = !!ev[k]; const ms = done && ev[k].dt_ms != null ? `<small>${ev[k].dt_ms} ms</small>` : '';
+    return `<button class="chip ${done ? 'done' : ''}" data-s="${k}" aria-pressed="${done && S.step === k}" ${done ? '' : 'disabled'}>${l}${ms}</button>`;
+  }).join('');
+}
+function items(list, sc) {
+  return `<div class="list">${list.map((h, i) => `<div class="item ${S.sel === h.chunk ? 'sel' : ''}" data-id="${esc(h.chunk)}"><span class="n">${h.rank ?? i + 1}</span><span class="ti">${esc(title(h.source))}</span><span class="sc">${sc(h)}</span><span class="tx">${esc(h.text)}</span></div>`).join('')}</div>`;
+}
+function pane() {
+  const r = run(), p = $('#pane');
+  document.querySelectorAll('#tabs button').forEach((b) => b.setAttribute('aria-selected', b.dataset.t === S.tab));
+  if (!r) { p.innerHTML = `<p class="muted sm" style="padding:18px 0">Ask a question as <b>${esc(S.user)}</b>. Each retrieval step lights up the map.</p>`; return; }
+  const ev = r.ev;
+  if (S.tab === 'audit') return (p.innerHTML = auditHtml(ev));
+  if (S.tab === 'answer') return (p.innerHTML = answerHtml(ev));
+  const say = {
+    embed: ev.embed && `The question became ${ev.embed.dim} numbers, then UMAP placed it on the map (red star).`,
+    dense: 'Nearest documents by meaning. Score is cosine similarity.',
+    sparse: 'Documents that share the question\'s words, ranked by BM25.',
+    fuse: `Reciprocal rank fusion (k = ${ev.fuse ? ev.fuse.k : 60}) adds 1/(k + rank) from both lists.`,
+    rerank: 'A second model re-reads the best candidates and reorders them.',
+    result: 'What the model gets to read.',
+  }[S.step];
+  let body = '';
+  if (S.step === 'dense' && ev.dense) body = items(ev.dense.hits, (h) => fmt(h.score));
+  else if (S.step === 'sparse' && ev.sparse) body = items(ev.sparse.hits, (h) => fmt(h.score));
+  else if (S.step === 'fuse' && ev.fuse) body = items(ev.fuse.chunks.slice(0, 10), (h) => `dense ${h.dense_rank ?? '–'} · key ${h.sparse_rank ?? '–'}`);
+  else if (S.step === 'rerank' && ev.rerank) body = items(ev.rerank.chunks.slice(0, 10), (h) => fmt(h.rerank));
+  else if (S.step === 'result' && ev.result) body = items(ev.result.chunks, (h) => `rrf ${h.rrf}`) + withheld(ev);
+  p.innerHTML = `<p class="sm muted" style="padding:10px 0 2px">${say || ''}</p>${body}`;
+}
+function withheld(ev) {
+  const c = ev.compare; if (!c) return '';
+  if (c.same_as_all) return '<p class="sm muted" style="padding-top:12px">This user can read everything, so nothing was withheld.</p>';
+  const w = c.withheld.length;
+  return `<div style="padding-top:14px"><span class="badge ${w ? 'warn' : 'ok'}">${w} of the top ${c.oracle.length} withheld by access rules</span>${c.withheld.map((x) => `<p class="sm muted" style="margin-top:6px">#${x.rank} ${esc(title(x.source))}</p>`).join('')}</div>`;
+}
+function answerHtml(ev) {
+  const a = ev.answer; if (!a) return `<p class="muted sm" style="padding:18px 0">${ev.done ? 'Answer was off for this run.' : '<span class="spin"></span> Writing...'}</p>`;
+  const text = esc(a.text).replace(/\[(\d+)\]/g, '<span class="cite">$1</span>');
+  const s = ev.summary;
+  return `<div style="padding-top:10px">${a.refused ? `<span class="badge warn">Declined to answer</span><p style="margin-top:8px">${esc(a.reason || 'Not enough evidence in the documents this user can read.')}</p>` : `<p>${text}</p>`}
+  ${a.citations.length ? `<h3 class="sm muted" style="margin:16px 0 4px">Sources</h3>` + a.citations.map((c) => `<p class="sm"><span class="cite">${c.index}</span> ${esc(title(c.source))}</p>`).join('') : ''}
+  ${s ? `<p class="xs muted" style="margin-top:18px">${(s.total_ms / 1000).toFixed(1)} s · ${s.llm_calls} LLM calls · ${s.tokens_in + s.tokens_out} tokens</p>` : ''}</div>`;
+}
+function auditHtml(ev) {
+  const a = ev.audit; if (!a) return '<p class="muted sm" style="padding:18px 0"><span class="spin"></span> Checking...</p>';
+  const ok = a.leaks === 0;
+  return `<div style="padding:12px 0 6px"><div class="big" style="color:${ok ? 'var(--success)' : 'var(--destructive)'}">${ok ? '0 leaks' : a.leaks + ' leaks'}</div>
+    <p class="sm muted">${esc(S.user)} may not read ${a.hidden_documents} documents. Every step is checked against that list, which comes from a separate query.</p></div>
+    <div class="list">${a.checks.map((c) => `<div class="check"><span class="${c.count ? 'bad' : 'ok'}">${c.count ? '!' : '✓'}</span><div><div style="font-weight:600;font-size:14px">${esc(c.name)}</div><div class="sm muted">${esc(c.why)}${c.count ? ' · ' + esc(c.leaked.join(', ')) : ''}</div></div></div>`).join('')}</div>`;
+}
+
+// ---------- asking ----------
+function ask(user) {
+  return new Promise((resolve) => {
+    const q = $('#q').value.trim(); if (!q) { toast('Type a question first'); return resolve(); }
+    S.runs[user] = {user, q, ev: {}};
+    if (user === S.user) { S.step = 'embed'; S.tab = 'steps'; S.sel = null; chips(); pane(); draw(); }
+    const es = new EventSource(withProject('/api/hybrid-ask', {user, q, answer: $('#optAnswer').checked}));
+    const r = S.runs[user];
+    ['embed', 'dense', 'sparse', 'fuse', 'rerank', 'result', 'grade', 'answer', 'audit', 'summary', 'compare', 'map'].forEach((k) =>
+      es.addEventListener(k, (e) => {
+        r.ev[k] = JSON.parse(e.data);
+        if (user !== S.user) return;
+        if (STEPS.some(([s]) => s === k) && !(k === 'rerank' && !r.ev.rerank.enabled)) { S.step = k; }
+        chips(); pane(); draw();
+      }));
+    es.addEventListener('error', (e) => { if (e.data) toast(JSON.parse(e.data).message); });
+    es.addEventListener('done', () => { es.close(); r.ev.done = true; if (user === S.user) { S.step = 'result'; chips(); pane(); draw(); } resolve(); });
+  });
+}
+async function lock(fn) { if (S.busy) return; S.busy = true; $('#ask').disabled = $('#askAll').disabled = true; try { await fn(); } finally { S.busy = false; $('#ask').disabled = $('#askAll').disabled = false; } }
+
+// ---------- wiring ----------
+document.addEventListener('click', (e) => {
+  if (e.target.closest('#indexGo')) indexNow();
+  const c = e.target.closest('.chip'); if (c && !c.disabled) { S.step = c.dataset.s; S.tab = 'steps'; chips(); pane(); draw(); }
+  const t = e.target.closest('#tabs button'); if (t) { S.tab = t.dataset.t; pane(); }
+  const i = e.target.closest('.item'); if (i) pick(i.dataset.id);
+  const tr = e.target.closest('.tryrow button'); if (tr) { $('#q').value = tr.title; $('#q').focus(); }
+});
+$('#ask').onclick = () => lock(() => ask(S.user));
+$('#askAll').onclick = () => lock(async () => { const start = S.user; for (const u of S.users) { await switchTo(u.id); await ask(u.id); } await switchTo(start); });
+$('#q').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) $('#ask').click(); });
+async function switchTo(u) { S.user = u; $('#user').value = u; S.sel = null; if (!S.map[u]) { $('#note').textContent = 'Building the map...'; S.map[u] = await json(withProject('/api/hybrid-map', {user: u})); } fit(); S.step = 'result'; if (!run()) S.tab = 'steps'; draw(); chips(); pane(); note(); }
+$('#user').onchange = (e) => switchTo(e.target.value);
+document.addEventListener('rs:llm', () => {});
+addEventListener('resize', draw);
+boot().catch((e) => toast(e.message));
+</script></body></html>

@@ -1,5 +1,5 @@
-"""Live view of HippoRAG 2 on a real Postgres. GET /api/graph draws the graph one user can see;
-GET /api/search streams each retrieval step as a server-sent event while it runs."""
+"""The retrieval lab. A launcher page, then a graph (HippoRAG 2) or hybrid (dense + BM25) view of one
+project. Long jobs stream each step as a server-sent event while they run."""
 
 from __future__ import annotations
 
@@ -9,17 +9,34 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from psycopg.rows import dict_row
+from pydantic import BaseModel
 
 from ragstack.domain.services.graph import graph_edges
 from ragstack.infrastructure.di.container import Container
 
-from .lab import Lab
-from .sample import load_sample
+from .llm_choice import LlmChoice
+from .projects import Projects
 
-_PAGE = Path(__file__).with_name("index.html")
+_HERE = Path(__file__).parent
+_PAGES = {"": "home.html", "graph": "graph.html", "hybrid": "hybrid.html"}
+_ASSETS = {"shared.css": "text/css", "shared.js": "text/javascript"}
+
+
+class NewProject(BaseModel):
+    folder: str
+    title: str = ""
+
+
+class LlmBody(BaseModel):
+    provider: str
+    model: str
+    api_key: str | None = None
+
+
+_LOCAL = {"127.0.0.1", "::1", "localhost", "testclient"}
 _MAX_NODES = 400
 _SAMPLE = Path("evals/graph-sample")
 
@@ -35,9 +52,26 @@ def create_app(container: Container, sample_root: Path = _SAMPLE) -> FastAPI:
 
     app = FastAPI(title="ragstack HippoRAG 2 live view", lifespan=lifespan)
 
+    def page(name: str) -> FileResponse:
+        return FileResponse(_HERE / _PAGES[name], headers={"Cache-Control": "no-store"})
+
     @app.get("/")
-    async def page() -> FileResponse:
-        return FileResponse(_PAGE, headers={"Cache-Control": "no-store"})
+    async def home() -> FileResponse:
+        return page("")
+
+    @app.get("/graph")
+    async def graph_page() -> FileResponse:
+        return page("graph")
+
+    @app.get("/hybrid")
+    async def hybrid_page() -> FileResponse:
+        return page("hybrid")
+
+    @app.get("/static/{name}")
+    async def asset(name: str) -> FileResponse:
+        if name not in _ASSETS:
+            raise HTTPException(404)
+        return FileResponse(_HERE / name, media_type=_ASSETS[name], headers={"Cache-Control": "no-store"})
 
     @app.get("/api/users")
     async def users(tenant: str) -> list[dict[str, Any]]:
@@ -85,7 +119,12 @@ def create_app(container: Container, sample_root: Path = _SAMPLE) -> FastAPI:
             "truncated": len(degree) > _MAX_NODES,
         }
 
-    lab = Lab(container, load_sample(sample_root))
+    projects = Projects(container, sample_root)
+    llm = LlmChoice(container)
+
+    def local_only(request: Request) -> None:
+        if request.client is None or request.client.host not in _LOCAL:
+            raise HTTPException(403, "settings can only be changed from this machine")
 
     def sse(events: AsyncIterator[tuple[str, dict[str, Any]]]) -> StreamingResponse:
         async def body() -> AsyncIterator[str]:
@@ -96,30 +135,83 @@ def create_app(container: Container, sample_root: Path = _SAMPLE) -> FastAPI:
             body(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"}
         )
 
+    # ---- projects and settings ---------------------------------------------------------------
+    @app.get("/api/projects")
+    async def list_projects() -> list[dict[str, Any]]:
+        return await projects.listing()
+
+    @app.post("/api/projects")
+    async def add_project(body: NewProject, request: Request) -> dict[str, str]:
+        local_only(request)
+        try:
+            return {"id": projects.add_folder(body.folder, body.title)}
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+
+    @app.get("/api/settings")
+    async def get_settings() -> dict[str, Any]:
+        return llm.status()
+
+    @app.post("/api/settings")
+    async def set_settings(body: LlmBody, request: Request) -> dict[str, Any]:
+        local_only(request)
+        try:
+            llm.apply(body.provider, body.model, body.api_key)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        return llm.status()
+
+    @app.post("/api/settings/test")
+    async def test_settings(request: Request) -> dict[str, Any]:
+        local_only(request)
+        return await llm.test()
+
+    # ---- one project -------------------------------------------------------------------------
     @app.get("/api/sample")
-    async def sample() -> dict[str, Any]:
+    async def sample(project: str | None = None) -> dict[str, Any]:
+        lab = await projects.lab(project)
         return {**lab.sample.public(), "state": await lab.state()}
 
     @app.get("/api/state")
-    async def state() -> dict[str, Any]:
-        return await lab.state()
+    async def state(project: str | None = None) -> dict[str, Any]:
+        return await (await projects.lab(project)).state()
 
     @app.post("/api/reset")
-    async def reset() -> dict[str, Any]:
-        return await lab.reset()
+    async def reset(project: str | None = None) -> dict[str, Any]:
+        return await (await projects.lab(project)).reset()
 
     @app.get("/api/index")
-    async def index(groups: list[str] | None = Query(default=None)) -> StreamingResponse:
-        return sse(lab.index(set(groups) if groups else None))
+    async def index(
+        project: str | None = None, groups: list[str] | None = Query(default=None), graph: bool = True
+    ) -> StreamingResponse:
+        return sse((await projects.lab(project)).index(set(groups) if groups else None, graph))
 
     @app.get("/api/ask")
     async def ask(
-        user: str, q: str = Query(min_length=1), answer: bool = True, compare: bool = True
+        user: str,
+        q: str = Query(min_length=1),
+        answer: bool = True,
+        compare: bool = True,
+        project: str | None = None,
     ) -> StreamingResponse:
-        return sse(lab.query(user, q, answer, compare))
+        return sse((await projects.lab(project)).query(user, q, answer, compare))
 
     @app.get("/api/lab-graph")
-    async def lab_graph(user: str, ghosts: bool = False) -> dict[str, Any]:
-        return await lab.graph(user, ghosts)
+    async def lab_graph(user: str, ghosts: bool = False, project: str | None = None) -> dict[str, Any]:
+        return await (await projects.lab(project)).graph(user, ghosts)
+
+    @app.get("/api/hybrid-map")
+    async def hybrid_map(user: str, project: str | None = None) -> dict[str, Any]:
+        return await (await projects.hybrid(project)).map(user)
+
+    @app.get("/api/hybrid-ask")
+    async def hybrid_ask(
+        user: str,
+        q: str = Query(min_length=1),
+        answer: bool = True,
+        compare: bool = True,
+        project: str | None = None,
+    ) -> StreamingResponse:
+        return sse((await projects.hybrid(project)).query(user, q, answer, compare))
 
     return app
