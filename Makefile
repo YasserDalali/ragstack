@@ -1,4 +1,4 @@
-.PHONY: install lint fmt type test check db seed eval beir financebench run
+.PHONY: install lint fmt type test check db seed eval beir financebench musique 2wiki hotpotqa nq popqa run
 install: ; uv sync --all-extras
 lint:    ; uv run ruff check . && uv run ruff format --check .
 fmt:     ; uv run ruff format . && uv run ruff check --fix .
@@ -20,4 +20,15 @@ financebench:
 	python3 evals/financebench/prepare.py
 	bash .data/financebench/seed.sh
 	uv run ragstack eval .data/financebench/golden.jsonl --out evals/runs-financebench $(foreach c,$(wildcard evals/configs/*.yaml),--config $(c))
+# Multi-hop and simple-QA benchmarks with a seeded ACL layer: make musique SIZE=smoke
+# (needs real embeddings: RAGSTACK_EMBEDDER=fastembed RAGSTACK_RERANKER=fastembed)
+SIZE ?= sample
+MULTIHOP_CONFIGS = $(foreach c,$(wildcard evals/configs/*.yaml),--config $(c))
+define MULTIHOP
+$(1):
+	python3 -m evals.multihop.prepare $(1) --size $(SIZE)
+	bash .data/multihop/$(1)-$(SIZE)/seed.sh
+	uv run ragstack eval .data/multihop/$(1)-$(SIZE)/golden.jsonl --out evals/runs-$(1)-$(SIZE) $(MULTIHOP_CONFIGS)
+endef
+$(foreach d,musique 2wiki hotpotqa nq popqa,$(eval $(call MULTIHOP,$(d))))
 run:     ; uv run ragstack serve --reload

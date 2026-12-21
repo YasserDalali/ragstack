@@ -264,6 +264,47 @@ What it says:
 Open: the faithfulness judge returned no parseable score on these long-evidence cases, so that
 column is left out here rather than guessed.
 
+### Multi-hop and simple QA with permissions (MuSiQue, 2Wiki, HotpotQA, NQ, PopQA)
+
+Five public QA sets, in the slices HippoRAG 2 reports on (its
+[Hugging Face dataset](https://huggingface.co/datasets/osunlp/HippoRAG_2)). They test whether
+retrieval can chain facts across passages, and, with the access layer below, what permissions do to
+those chains. This section adds the data and the evals. It adds no graph retriever.
+
+```bash
+make hotpotqa SIZE=smoke      # 50 questions, quick check
+make musique  SIZE=sample     # 200 questions (default)
+make popqa    SIZE=full       # every question in the slice, the full corpus
+```
+
+`make 2wiki`, `make nq` and `make musique` work the same way. Each target downloads the data once
+into `.data/multihop/raw`, builds `.data/multihop/<dataset>-<size>/`, seeds a tenant `mh-<dataset>`
+and runs every config in `evals/configs`.
+
+| size | questions | corpus | compare with the paper? |
+|---|---|---|---|
+| `full` | all in the slice | the full corpus | yes |
+| `sample` | 200, chosen by the seed | passages of those questions | no, fewer distractors |
+| `smoke` | 50, a subset of `sample` | passages of those questions | no, fewer distractors |
+
+**Access layer.** These sets have no users, so a seed adds them. Each passage is one document and
+goes to one of four groups (`g1` to `g4`) or to everyone (40% by default; `--public-share`). Each
+question becomes two cases: one for `all-access`, who reads everything, and one for a seeded
+restricted user (`user-g1` to `user-g4`, or `user-public`). If the restricted user cannot read every
+supporting passage, the question cannot be answered for them, so the case expects a refusal and the
+locked passages count toward the leak rate. A user in one group reads about 55% of passages, so most
+restricted multi-hop cases are refusals by design. Cases carry tags `n_support=<k>` and
+`n_locked=<k>` for splitting results.
+
+**Indexing cost.** Per-query cost and latency are always reported. Methods that build an index with
+an LLM can write a JSON file with `index_cost_usd`, `index_seconds`, `index_tokens_in` and
+`index_tokens_out` and pass it with `ragstack eval --index-stats stats.json`. The table then shows
+index cost and time as extra columns. Nothing in this repository writes that file yet.
+
+**Not measured here yet:** token F1 and exact match (correctness uses the LLM judge), and any
+result numbers. Check each source dataset's licence before redistributing data; nothing is
+committed to this repository.
+
 ## Status
 
 - [x] hybrid search with ACL in the statement, RRF, reranking, sibling expansion
