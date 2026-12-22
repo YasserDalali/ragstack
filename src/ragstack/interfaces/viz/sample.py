@@ -26,6 +26,9 @@ class SampleDoc:
         first = self.text.splitlines()[0] if self.text else ""
         return first.lstrip("# ").strip() if first.startswith("#") else self.name
 
+    def readable_by(self, user_id: str, groups: tuple[str, ...]) -> bool:
+        return self.everyone or user_id in self.users or bool(set(groups) & set(self.groups))
+
     @property
     def acl(self) -> str:
         parts = (["everyone"] if self.everyone else []) + [f"group:{g}" for g in self.groups]
@@ -61,7 +64,15 @@ class Sample:
     def public(self) -> dict[str, object]:
         return {
             "tenant": self.tenant,
-            "users": [{"id": u.id, "groups": list(u.groups), "label": u.label} for u in self.users],
+            "users": [
+                {
+                    "id": u.id,
+                    "groups": list(u.groups),
+                    "label": u.label,
+                    "direct": sum(1 for d in self.docs if u.id in d.users),
+                }
+                for u in self.users
+            ],
             "docs": [
                 {"name": d.name, "title": d.title, "text": d.text, "acl": d.acl, "everyone": d.everyone}
                 for d in self.docs

@@ -22,12 +22,17 @@ _POINTS = (
     "WITH "
     + VISIBLE_CTE
     + """
-SELECT c.id, v.source_name, c.text, e.embedding
+SELECT c.id, v.source_name, c.text, c.idx, c.token_count, e.embedding
 FROM __EMB__ e JOIN chunks c ON c.id = e.chunk_id JOIN visible v ON v.id = c.document_id
 ORDER BY c.id"""
 )
 _TEXT = 220
 Placed = tuple[projection.Projection, list[dict[str, Any]]]
+
+
+# This lab shows hybrid search, so both lists are on whatever the server config says (the graph config
+# turns keyword search off).
+K = 100
 
 
 class HybridLab:
@@ -37,6 +42,9 @@ class HybridLab:
 
     def _title(self, source: str) -> str:
         return next((d.title for d in self.lab.sample.docs if d.name == source), source)
+
+    def _acl(self, source: str) -> str:
+        return next((d.acl for d in self.lab.sample.docs if d.name == source), "")
 
     # ---- the map -------------------------------------------------------------------------------
     async def _placed(self, user: str) -> Placed | None:
@@ -59,7 +67,10 @@ class HybridLab:
                 "id": r["id"],
                 "source": r["source_name"],
                 "label": self._title(r["source_name"]),
-                "text": r["text"][:420],
+                "text": r["text"],
+                "index": r["idx"],
+                "tokens": r["token_count"],
+                "acl": self._acl(r["source_name"]),
                 "x": round(float(proj.coords[i][0]), 4),
                 "y": round(float(proj.coords[i][1]), 4),
             }
@@ -125,9 +136,9 @@ class HybridLab:
             observe("map", {"ids": [n["id"] for n in placed[1]] if placed else [], "point": point})
             observe("embed", {"dim": len(vector), "point": point})
 
-            hits = await c.hybrid.search(principal, question, vector, cfg.dense_k, cfg.sparse_k)
-            observe("dense", {"hits": self._rows(hits, "dense_rank", "dense_score", cfg.dense_k)})
-            observe("sparse", {"hits": self._rows(hits, "sparse_rank", "sparse_score", cfg.sparse_k)})
+            hits = await c.hybrid.search(principal, question, vector, K, K)
+            observe("dense", {"hits": self._rows(hits, "dense_rank", "dense_score", K)})
+            observe("sparse", {"hits": self._rows(hits, "sparse_rank", "sparse_score", K)})
             fused = sorted(
                 reciprocal_rank_fusion([("q", hits)], k=cfg.rrf_k), key=lambda r: -(r.scores.rrf or 0.0)
             )
@@ -184,7 +195,7 @@ class HybridLab:
         if set(oracle.group_ids) <= set(principal.group_ids):
             emit("compare", {"same_as_all": True, "withheld": [], "oracle": []})
             return
-        hits = await c.hybrid.search(oracle, question, vector, cfg.dense_k, cfg.sparse_k)
+        hits = await c.hybrid.search(oracle, question, vector, K, K)
         full = sorted(
             reciprocal_rank_fusion([("q", hits)], k=cfg.rrf_k), key=lambda r: -(r.scores.rrf or 0.0)
         )

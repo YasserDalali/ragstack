@@ -11,3 +11,6 @@ dist/
 out/
 evals/runs*/
 .data/
+evals/graph-sample/.viz-projects.json
+frontend/node_modules/
+src/ragstack/interfaces/viz/web/

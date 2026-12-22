@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 120" width="440" height="120" role="img" aria-labelledby="t">
+  <title id="t">RagStack</title>
+  <!-- Wordmark is live text in the SF Pro system stack, never outlined: the SF license forbids embedding the font.
+       On Apple devices it renders in SF Pro; elsewhere it falls back to the system sans. -->
+  <style>
+    .word{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro",system-ui,"Helvetica Neue",Arial,sans-serif;font-size:60px;fill:#000;letter-spacing:-1px}
+    .rag{font-weight:700}.stack{font-weight:400;fill:#3C3C4399}
+    @media (prefers-color-scheme:dark){.word{fill:#fff}.stack{fill:#EBEBF599}}
+  </style>
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3FA9FF"/><stop offset="1" stop-color="#0079F2"/>
+    </linearGradient>
+  </defs>
+  <!-- mark: a squircle holding a stack of three retrieval layers; the top one is the document that was found -->
+  <rect x="12" y="12" width="96" height="96" rx="24" fill="url(#g)"/>
+  <rect x="12.5" y="12.5" width="95" height="95" rx="23.5" fill="none" stroke="#fff" stroke-opacity=".35"/>
+  <g fill="none" stroke="#fff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M60 80 L84 68 M60 80 L36 68" stroke-opacity=".5"/>
+    <path d="M60 70 L84 58 M60 70 L36 58" stroke-opacity=".75"/>
+  </g>
+  <path d="M60 30 L86 44 L60 58 L34 44 Z" fill="#fff" stroke="#fff" stroke-width="5.5" stroke-linejoin="round"/>
+  <text class="word" x="128" y="77"><tspan class="rag">Rag</tspan><tspan class="stack">Stack</tspan></text>
+</svg>

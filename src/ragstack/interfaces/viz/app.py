@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 from psycopg.rows import dict_row
 from pydantic import BaseModel
 
@@ -21,12 +21,20 @@ from .llm_choice import LlmChoice
 from .projects import Projects
 
 _HERE = Path(__file__).parent
-_PAGES = {"": "home.html", "graph": "graph.html", "hybrid": "hybrid.html"}
-_ASSETS = {"shared.css": "text/css", "shared.js": "text/javascript"}
+_WEB = _HERE / "web"  # the built React app (`make web`); one index.html serves every page path
+_PAGES = ("", "graph", "hybrid")
+_MISSING = """<!doctype html><meta charset=utf-8><title>RagStack</title>
+<body style="font:15px system-ui;max-width:560px;margin:15vh auto">
+<h2>The web app is not built yet</h2>
+<p>Run <code>make web</code>, then reload. For live editing, run <code>npm run dev</code> in
+<code>frontend/</code> and open the address it prints.</p>"""
 
 
 class NewProject(BaseModel):
-    folder: str
+    source: str = "folder"
+    method: str = "hybrid"
+    folder: str = ""
+    dataset: str = ""
     title: str = ""
 
 
@@ -52,26 +60,23 @@ def create_app(container: Container, sample_root: Path = _SAMPLE) -> FastAPI:
 
     app = FastAPI(title="ragstack HippoRAG 2 live view", lifespan=lifespan)
 
-    def page(name: str) -> FileResponse:
-        return FileResponse(_HERE / _PAGES[name], headers={"Cache-Control": "no-store"})
+    def page() -> Response:
+        index = _WEB / "index.html"
+        if not index.is_file():
+            return HTMLResponse(_MISSING, status_code=503, headers={"Cache-Control": "no-store"})
+        return FileResponse(index, headers={"Cache-Control": "no-store"})
 
-    @app.get("/")
-    async def home() -> FileResponse:
-        return page("")
+    for route in _PAGES:
+        app.add_api_route(f"/{route}", page, methods=["GET"], include_in_schema=False)
 
-    @app.get("/graph")
-    async def graph_page() -> FileResponse:
-        return page("graph")
-
-    @app.get("/hybrid")
-    async def hybrid_page() -> FileResponse:
-        return page("hybrid")
-
-    @app.get("/static/{name}")
-    async def asset(name: str) -> FileResponse:
-        if name not in _ASSETS:
+    @app.get("/static/{path:path}")
+    async def asset(path: str) -> FileResponse:
+        file = (_WEB / path).resolve()
+        if not file.is_file() or _WEB.resolve() not in file.parents:
             raise HTTPException(404)
-        return FileResponse(_HERE / name, media_type=_ASSETS[name], headers={"Cache-Control": "no-store"})
+        hashed = file.parent.name == "assets"  # build output with a content hash in its name never changes
+        cache = "public, max-age=31536000, immutable" if hashed else "no-store"
+        return FileResponse(file, headers={"Cache-Control": cache})
 
     @app.get("/api/users")
     async def users(tenant: str) -> list[dict[str, Any]]:
@@ -136,6 +141,10 @@ def create_app(container: Container, sample_root: Path = _SAMPLE) -> FastAPI:
         )
 
     # ---- projects and settings ---------------------------------------------------------------
+    @app.get("/api/datasets")
+    async def datasets() -> list[dict[str, Any]]:
+        return projects.datasets()
+
     @app.get("/api/projects")
     async def list_projects() -> list[dict[str, Any]]:
         return await projects.listing()
@@ -144,9 +153,33 @@ def create_app(container: Container, sample_root: Path = _SAMPLE) -> FastAPI:
     async def add_project(body: NewProject, request: Request) -> dict[str, str]:
         local_only(request)
         try:
-            return {"id": projects.add_folder(body.folder, body.title)}
+            return {"id": await projects.add(body.source, body.method, body.title, body.folder, body.dataset)}
         except ValueError as e:
             raise HTTPException(400, str(e)) from e
+
+    @app.delete("/api/projects/{project}")
+    async def delete_project(project: str, request: Request) -> dict[str, bool]:
+        local_only(request)
+        try:
+            await projects.delete(project)
+        except PermissionError as e:
+            raise HTTPException(403, str(e)) from e
+        return {"ok": True}
+
+    @app.get("/api/doc")
+    async def doc_readers(name: str, project: str | None = None) -> dict[str, Any]:
+        try:
+            return await projects.readers(project or projects.default, name)
+        except KeyError as e:
+            raise HTTPException(404, "unknown document") from e
+
+    @app.delete("/api/doc")
+    async def delete_doc(name: str, request: Request, project: str | None = None) -> dict[str, bool]:
+        local_only(request)
+        try:
+            return {"ok": await projects.delete_document(project or projects.default, name)}
+        except PermissionError as e:
+            raise HTTPException(403, str(e)) from e
 
     @app.get("/api/settings")
     async def get_settings() -> dict[str, Any]:

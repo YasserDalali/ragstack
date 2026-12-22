@@ -1,17 +1,23 @@
-"""Projects are tenants. A project is bundled with the repo, a folder you point at, or already in Postgres."""
+"""Projects are tenants, and each one is built for one method. A project is the bundled sample, a folder you
+point at, or a tenant already in Postgres. What you added is remembered in a small JSON file."""
 
 from __future__ import annotations
 
+import json
 import re
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 from ragstack.infrastructure.di.container import Container
 
+from . import datasets
 from .hybrid import HybridLab, Placed
 from .lab import Lab
 from .sample import Sample, SampleDoc, SampleUser, load_sample
 
+METHODS = ("hybrid", "graph")
+HYBRID_EXAMPLE = "hybrid-example"
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,40}$")
 _TENANTS = "SELECT tenant_id AS t FROM documents WHERE deleted_at IS NULL UNION SELECT tenant_id FROM users"
 _DB_DOCS = """
@@ -36,19 +42,48 @@ def slug(text: str) -> str:
 class Projects:
     def __init__(self, container: Container, bundled: Path) -> None:
         self.c = container
+        self._bundle_dir = bundled
+        self._state_file = bundled / ".viz-projects.json"
         self._samples: dict[str, Sample] = {}
-        self._titles: dict[str, str] = {}
-        self._kinds: dict[str, str] = {}
+        self._meta: dict[str, dict[str, str]] = {}  # tenant -> title, method, source, folder
         self._maps: dict[str, tuple[frozenset[str], Placed]] = {}
-        base = load_sample(bundled)
-        self.default = base.tenant
-        self._register(base, "Multi-hop sample", "sample")
+        self._bundled = load_sample(bundled)
+        self.default = self._bundled.tenant
+        meta = {"source": "dataset", "dataset": datasets.BUNDLED}
+        self._register(self._bundled, {**meta, "title": "HippoRAG 2 example", "method": "graph"})
+        self.examples = {self.default, HYBRID_EXAMPLE}
+        mixed = datasets.mixed_acl(self._bundled, HYBRID_EXAMPLE)
+        self._register(mixed, {**meta, "title": "Hybrid example", "method": "hybrid"})
+        self._restore()
 
-    def _register(self, sample: Sample, title: str, kind: str) -> None:
+    # ---- remembered projects ---------------------------------------------------------------------
+    def _register(self, sample: Sample, meta: dict[str, str]) -> None:
         self._samples[sample.tenant] = sample
-        self._titles[sample.tenant] = title
-        self._kinds[sample.tenant] = kind
+        self._meta[sample.tenant] = meta
 
+    def _restore(self) -> None:
+        if not self._state_file.exists():
+            return
+        for tenant, meta in json.loads(self._state_file.read_text()).items():
+            if tenant in self.examples:
+                continue
+            try:
+                self._build(
+                    tenant,
+                    meta["title"],
+                    meta["method"],
+                    meta["source"],
+                    meta.get("folder", ""),
+                    meta.get("dataset", ""),
+                )
+            except (ValueError, OSError, KeyError):
+                continue  # a folder that moved or a malformed entry is skipped, not fatal
+
+    def _save(self) -> None:
+        keep = {t: m for t, m in self._meta.items() if t not in self.examples}
+        self._state_file.write_text(json.dumps(keep, indent=2))
+
+    # ---- reading a project -----------------------------------------------------------------------
     async def _rows(self, sql: str, tenant: str) -> list[dict[str, Any]]:
         return await Lab(self.c, Sample(tenant, [], [])).rows(sql, {"t": tenant})
 
@@ -77,28 +112,91 @@ class Projects:
     async def hybrid(self, project: str | None) -> HybridLab:
         return HybridLab(await self.lab(project), self._maps)
 
-    def add_folder(self, folder: str, title: str = "") -> str:
-        """Register a folder of .md or .txt files, everyone may read them. A manifest.json gives groups."""
-        path = Path(folder).expanduser().resolve()
-        if not path.is_dir():
-            raise ValueError(f"{path} is not a folder")
-        if (path / "manifest.json").exists():
-            sample = load_sample(path)
+    # ---- adding a project ------------------------------------------------------------------------
+    def datasets(self) -> list[dict[str, Any]]:
+        return datasets.catalog(self._bundle_dir)
+
+    def _build(
+        self, tenant: str, title: str, method: str, source: str, folder: str, dataset: str = ""
+    ) -> str:
+        if source in {"dataset", "sample"}:
+            dataset = dataset or datasets.BUNDLED
+            source = "dataset"
+            sample = replace(datasets.build(self._bundle_dir, dataset), tenant=tenant)
         else:
-            name = slug(title or path.name)
-            suffixes = self.c.ingestion.supported_suffixes
-            docs = [
-                SampleDoc(path=f, name=f.name, text=f.read_text(errors="ignore")[:4000], everyone=True)
-                for f in sorted(path.iterdir())
-                if f.is_file() and f.suffix.lower() in suffixes and f.suffix.lower() in {".md", ".txt"}
-            ]
-            if not docs:
-                raise ValueError("no .md or .txt files in that folder")
-            sample = Sample(name, [SampleUser("everyone", (), "everyone")], docs)
-        if not _SLUG.match(sample.tenant):
-            raise ValueError("project names use lowercase letters, digits and dashes")
-        self._register(sample, title or path.name, "folder")
-        return sample.tenant
+            path = Path(folder).expanduser().resolve()
+            if not path.is_dir():
+                raise ValueError(f"{path} is not a folder")
+            if (path / "manifest.json").exists():
+                sample = replace(load_sample(path), tenant=tenant)
+            else:
+                suffixes = self.c.ingestion.supported_suffixes & {".md", ".txt"}
+                docs = [
+                    SampleDoc(path=f, name=f.name, text=f.read_text(errors="ignore")[:4000], everyone=True)
+                    for f in sorted(path.iterdir())
+                    if f.is_file() and f.suffix.lower() in suffixes
+                ]
+                if not docs:
+                    raise ValueError("no .md or .txt files in that folder")
+                sample = Sample(tenant, [SampleUser("everyone", (), "everyone")], docs)
+            folder = str(path)
+        self._register(
+            sample, {"title": title, "method": method, "source": source, "folder": folder, "dataset": dataset}
+        )
+        return tenant
+
+    async def add(self, source: str, method: str, title: str, folder: str = "", dataset: str = "") -> str:
+        """Create a project. `source` is "dataset" (one of the catalog) or "folder"."""
+        if method not in METHODS:
+            raise ValueError("method must be hybrid or graph")
+        if source == "sample":
+            source = "dataset"
+        if source not in {"dataset", "folder"}:
+            raise ValueError("source must be dataset or folder")
+        title = title.strip() or (Path(folder).name if folder else dataset)
+        tenant = slug(title)
+        if not _SLUG.match(tenant):
+            raise ValueError("give the project a name of at least two letters or digits")
+        taken = {r["t"] for r in await self._rows(_TENANTS, "")} | set(self._samples)
+        if tenant in taken:
+            raise ValueError(f"a project called {tenant} already exists")
+        self._build(tenant, title, method, source, folder, dataset)
+        self._save()
+        return tenant
+
+    async def delete(self, project: str) -> None:
+        """Remove a project and everything indexed for it. The two examples stay."""
+        if project in self.examples:
+            raise PermissionError("the examples cannot be deleted")
+        await (await self.lab(project)).reset()
+        self._samples.pop(project, None)
+        self._meta.pop(project, None)
+        self._maps.clear()
+        self._save()
+
+    async def readers(self, project: str, name: str) -> dict[str, Any]:
+        """Who may read one document: the access rule applied to every user of the project."""
+        lab = await self.lab(project)
+        doc = next((d for d in lab.sample.docs if d.name == name), None)
+        if doc is None:
+            raise KeyError(name)
+        who = [u.id for u in lab.sample.users if doc.readable_by(u.id, u.groups)]
+        return {"name": name, "acl": doc.acl, "readers": who, "users": [u.id for u in lab.sample.users]}
+
+    async def delete_document(self, project: str, name: str) -> bool:
+        """The delete use case: the document is tombstoned and drops out of every search."""
+        if project in self.examples:
+            raise PermissionError("documents of the examples are fixed")
+        lab = await self.lab(project)
+        rows = await lab.rows(
+            "SELECT id FROM documents WHERE tenant_id = %(t)s AND source_name = %(n)s AND deleted_at IS NULL",
+            {"t": lab.sample.tenant, "n": name},
+        )
+        done = False
+        for r in rows:
+            done = await self.c.documents.soft_delete(lab.sample.tenant, r["id"]) or done
+        self._maps.clear()
+        return done
 
     async def listing(self) -> list[dict[str, Any]]:
         tenants = {r["t"] for r in await self._rows(_TENANTS, "")} | set(self._samples)
@@ -106,18 +204,23 @@ class Projects:
         for t in sorted(tenants):
             lab = await self.lab(t)
             st = await lab.state()
+            meta = self._meta.get(t, {})
+            method = meta.get("method") or ("graph" if st["facts"] > 0 else "hybrid")
+            ready = st["facts"] > 0 if method == "graph" else st["chunks"] > 0
             out.append(
                 {
                     "id": t,
-                    "title": self._titles.get(t, t),
-                    "kind": self._kinds.get(t, "database"),
+                    "title": meta.get("title", t),
+                    "method": method,
+                    "source": meta.get("source", "database"),
                     "documents": len(lab.sample.docs),
                     "indexed": sum(1 for d in st["docs"] if d["indexed"]),
                     "chunks": st["chunks"],
                     "facts": st["facts"],
                     "users": st["users"],
-                    "hybrid_ready": st["chunks"] > 0,
-                    "graph_ready": st["facts"] > 0,
+                    "ready": ready,
+                    "example": t in self.examples,
+                    "needs_graph": method == "graph" and st["chunks"] > 0 and st["facts"] == 0,
                 }
             )
         return out

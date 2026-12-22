@@ -1,5 +1,8 @@
-.PHONY: install lint fmt type test check db seed eval beir financebench musique 2wiki hotpotqa nq popqa run
+.PHONY: web web-dev install lint fmt type test check db seed eval beir financebench musique 2wiki hotpotqa nq popqa run
 install: ; uv sync --all-extras
+# The retrieval lab UI is a React app in frontend/. `make web` builds it into src/ragstack/interfaces/viz/web, which `ragstack viz` serves.
+web:     ; cd frontend && npm install --no-audit --no-fund && npm run build
+web-dev: ; cd frontend && npm install --no-audit --no-fund && npm run dev  # hot reload; proxies /api to `ragstack viz` on :8090
 lint:    ; uv run ruff check . && uv run ruff format --check .
 fmt:     ; uv run ruff format . && uv run ruff check --fix .
 type:    ; uv run mypy
