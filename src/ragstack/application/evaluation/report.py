@@ -11,6 +11,8 @@ _COLUMNS = [
     "faithfulness",
     "citation_precision",
     "correctness",
+    "exact_match",
+    "f1",
     "refusal_correct",
     "leak_rate",
     "latency_p50_ms",

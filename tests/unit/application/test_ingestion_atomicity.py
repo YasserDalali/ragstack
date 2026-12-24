@@ -41,6 +41,10 @@ class FakeDocuments:
 
     def __init__(self) -> None:
         self.saved: list[tuple[Document, list[AccessGrant], list[Chunk], list[list[float]]]] = []
+        self.existing: Document | None = None
+
+    async def find_by_source(self, tenant_id: str, source_name: str) -> Document | None:
+        return self.existing
 
     async def add_with_chunks(self, document, grants, chunks, embeddings) -> None:
         self.saved.append((document, grants, chunks, embeddings))
@@ -79,3 +83,12 @@ async def test_success_saves_document_grants_and_all_chunks_once():
     assert [g.document_id for g in grants] == [doc.id]
     assert [c.index for c in chunks] == [0, 1, 2, 3, 4]
     assert all(c.document_id == doc.id for c in chunks) and len(vectors) == 5
+
+
+async def test_a_document_already_in_the_tenant_is_not_ingested_again():
+    documents, embedder = FakeDocuments(), FlakyEmbedder()
+    documents.existing = Document(tenant_id="t1", source_name="a.txt", media_type="text/plain")
+
+    doc, n = await make_pipeline(embedder, documents).ingest(Path("a.txt"), "t1", [])
+
+    assert n == 0 and embedder.calls == 0 and documents.saved == [] and doc.id == documents.existing.id

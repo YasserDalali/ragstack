@@ -12,7 +12,7 @@ from ragstack.domain.ports import EvalRepository
 
 from .index_stats import merge_index_stats
 from .judge import Judge
-from .metrics import leak_rate, mrr, ndcg_at_k, recall_at_k, refusal_correct
+from .metrics import exact_match, leak_rate, mrr, ndcg_at_k, recall_at_k, refusal_correct, token_f1
 
 # ponytail: flat prices for the models we actually use; replace with a table when models multiply
 _USD_PER_MTOK = {"in": 3.0, "out": 15.0}
@@ -102,6 +102,9 @@ class EvalRunner:
                     row["correctness"] = _clean(
                         await self.judge.correctness(case.question, case.expected_answer, result.answer)
                     )
+            if case.expected_answer:
+                row["exact_match"] = exact_match(result.answer.text, case.expected_answer)
+                row["f1"] = token_f1(result.answer.text, case.expected_answer)
             rows.append(row)
 
         metrics: dict[str, float] = {}
@@ -112,6 +115,8 @@ class EvalRunner:
             "faithfulness",
             "citation_precision",
             "correctness",
+            "exact_match",
+            "f1",
             "refusal_correct",
             "leak_rate",
         ):

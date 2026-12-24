@@ -80,14 +80,20 @@ class OpenIE:
     def __init__(self, llm: LLM, max_tokens: int = 2048) -> None:
         self.llm = llm
         self.max_tokens = max_tokens
+        self.tokens_in = 0
+        self.tokens_out = 0
 
     async def extract(self, passage: str) -> list[Triple]:
         """Triples of one passage. A reply that is not valid JSON yields no triples, so that passage
         simply has no graph and retrieval falls back to dense for it."""
         ner = await self.llm.complete(_ner_messages(passage), max_tokens=self.max_tokens)
+        self.tokens_in += ner.input_tokens
+        self.tokens_out += ner.output_tokens
         raw = json_object(ner.text).get("named_entities", [])
         entities = [str(e) for e in raw] if isinstance(raw, list) else []
         out = await self.llm.complete(_triple_messages(passage, entities), max_tokens=self.max_tokens)
+        self.tokens_in += out.input_tokens
+        self.tokens_out += out.output_tokens
         rows = json_object(out.text).get("triples", [])
         if not isinstance(rows, list):
             return []

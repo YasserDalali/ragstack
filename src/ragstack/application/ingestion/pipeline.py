@@ -52,6 +52,10 @@ class IngestionPipeline:
         if parser is None:
             raise ValueError(f"no parser for {path.suffix!r}")
         parsed = await parser.parse(path)
+        existing = await self.documents.find_by_source(tenant_id, parsed.source_name)
+        if existing is not None:
+            log.warning("%s is already in %s; ingested once", parsed.source_name, tenant_id)
+            return existing, 0
         drafts = parsed.chunks
         if self.config.contextual and self.contextualizer is not None:
             drafts = await self.contextualizer.run(parsed.full_text, drafts)
@@ -90,6 +94,10 @@ class IngestionPipeline:
             batch = chunks[start : start + self.batch_size]
             vectors += await self.embedder.embed_documents([c.indexed_text for c in batch])
         facts = await self.graph.prepare(tenant_id, chunks) if self.graph is not None else None
+        if facts is not None and not facts.facts:
+            log.warning(
+                "%s has no graph facts; its chunks are reachable by dense search only", parsed.source_name
+            )
         await self.documents.add_with_chunks(document, grants, chunks, vectors)
         if self.graph is not None and facts is not None:
             try:  # the document is already stored; without a graph its chunks are found by dense search

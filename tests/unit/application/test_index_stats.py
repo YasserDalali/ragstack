@@ -3,7 +3,12 @@ import json
 import pytest
 
 from ragstack.application.evaluation import comparison_table
-from ragstack.application.evaluation.index_stats import INDEX_KEYS, load_index_stats, merge_index_stats
+from ragstack.application.evaluation.index_stats import (
+    INDEX_KEYS,
+    add_index_stats,
+    load_index_stats,
+    merge_index_stats,
+)
 from ragstack.domain.models import EvalRun
 
 
@@ -57,3 +62,14 @@ def test_report_shows_index_columns_only_when_present():
     assert "index_cost_usd" in header and "index_seconds" in header
     assert row_a.rstrip().endswith("– | – |")  # no index stats for the plain run
     assert row_b.rstrip().endswith("$1.5000 | 90 |")
+
+
+def test_add_index_stats_sums_batches_into_one_file(tmp_path):
+    path = tmp_path / "out" / "index.json"
+    add_index_stats(path, {"index_seconds": 2.0, "index_tokens_in": 100.0, "index_tokens_out": 10.0})
+    add_index_stats(path, {"index_seconds": 3.5, "index_tokens_in": 50.0, "index_tokens_out": 5.0})
+    assert load_index_stats(path) == {
+        "index_seconds": 5.5,
+        "index_tokens_in": 150.0,
+        "index_tokens_out": 15.0,
+    }

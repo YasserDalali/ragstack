@@ -113,6 +113,15 @@ class PostgresDocuments:
             row = await cur.fetchone()
         return Document(**row) if row else None
 
+    async def find_by_source(self, tenant_id: str, source_name: str) -> Document | None:
+        async with self.pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
+            await cur.execute(
+                "SELECT * FROM documents WHERE tenant_id=%s AND source_name=%s AND deleted_at IS NULL",
+                (tenant_id, source_name),
+            )
+            row = await cur.fetchone()
+        return Document(**row) if row else None
+
     async def list(self, tenant_id: str, limit: int = 100) -> list[Document]:
         async with self.pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
             await cur.execute(
