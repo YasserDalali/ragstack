@@ -52,6 +52,10 @@ class IngestionPipeline:
         if parser is None:
             raise ValueError(f"no parser for {path.suffix!r}")
         parsed = await parser.parse(path)
+        existing = await self.documents.find_by_source(tenant_id, parsed.source_name)
+        if existing is not None:
+            log.warning("%s is already in %s; ingested once", parsed.source_name, tenant_id)
+            return existing, 0
         drafts = parsed.chunks
         if self.config.contextual and self.contextualizer is not None:
             drafts = await self.contextualizer.run(parsed.full_text, drafts)
