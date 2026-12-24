@@ -84,11 +84,17 @@ class GraphSearchIndex:
         sparse_k: int,
     ) -> list[SearchHit]:
         if query_vector is None:
+            log.warning("no query vector: %r is answered by dense search alone", query_text)
             return await self.base.search(principal, query_text, None, dense_k, sparse_k)
         dense = await self.base.search(principal, query_text, query_vector, dense_k, 0)
         facts = await self.store.top_facts(principal, query_vector, self.config.linking_top_k)
         kept = await self.filter.keep(query_text, facts)
         if not kept:
+            log.warning(
+                "no graph fact kept for %r (%d candidates): the answer falls back to dense search",
+                query_text,
+                len(facts),
+            )
             return dense
 
         sub = await self.store.subgraph(principal)
