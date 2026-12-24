@@ -28,3 +28,11 @@ def load_index_stats(path: Path) -> dict[str, float]:
 def merge_index_stats(metrics: dict[str, float], stats: dict[str, float] | None) -> None:
     if stats:
         metrics.update(stats)
+
+
+def add_index_stats(path: Path, values: dict[str, float]) -> None:
+    """Adds one run's numbers to the file, so a corpus ingested in batches ends with the total."""
+    current = load_index_stats(path) if path.exists() else {}
+    merged = {key: current.get(key, 0.0) + value for key, value in values.items()}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(merged), encoding="utf-8")
