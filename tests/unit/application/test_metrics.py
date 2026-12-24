@@ -1,6 +1,16 @@
 import math
 
-from ragstack.application.evaluation.metrics import leak_rate, mrr, ndcg_at_k, recall_at_k, refusal_correct
+import pytest
+
+from ragstack.application.evaluation.metrics import (
+    exact_match,
+    leak_rate,
+    mrr,
+    ndcg_at_k,
+    recall_at_k,
+    refusal_correct,
+    token_f1,
+)
 
 
 def test_rank_metrics():
@@ -15,3 +25,11 @@ def test_safety_metrics():
     assert leak_rate(["d1", "d2", "d1"], {"d1"}) == 2 / 3
     assert leak_rate([], {"d1"}) == 0.0
     assert refusal_correct(True, True) == 1.0 and refusal_correct(False, True) == 0.0
+
+
+def test_answer_metrics():
+    assert exact_match("The Paris.", "paris") == 1.0
+    assert exact_match("Paris, France", "paris") == 0.0
+    assert token_f1("Paris is the capital of France", "Paris is the capital") == pytest.approx(0.75)
+    assert token_f1("Lyon", "Paris") == 0.0
+    assert math.isnan(token_f1("", "Paris"))
