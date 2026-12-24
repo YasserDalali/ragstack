@@ -94,6 +94,10 @@ class IngestionPipeline:
             batch = chunks[start : start + self.batch_size]
             vectors += await self.embedder.embed_documents([c.indexed_text for c in batch])
         facts = await self.graph.prepare(tenant_id, chunks) if self.graph is not None else None
+        if facts is not None and not facts.facts:
+            log.warning(
+                "%s has no graph facts; its chunks are reachable by dense search only", parsed.source_name
+            )
         await self.documents.add_with_chunks(document, grants, chunks, vectors)
         if self.graph is not None and facts is not None:
             try:  # the document is already stored; without a graph its chunks are found by dense search
