@@ -197,7 +197,7 @@ class Container:
     @cached_property
     def graph_store(self) -> PostgresGraph:
         g = self.config.graph
-        return PostgresGraph(self._pool(), g.synonym_threshold, g.synonym_k)
+        return PostgresGraph(self._pool(), g.synonym_threshold, g.synonym_k, self.embedder.name)
 
     @cached_property
     def hybrid(self) -> PostgresHybridSearch:
