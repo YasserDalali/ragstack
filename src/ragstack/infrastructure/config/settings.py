@@ -33,5 +33,8 @@ class Settings(BaseSettings):
     judge_model: str | None = Field(default=None, description="defaults to the main LLM")
 
     config_path: str | None = Field(default=None, description="YAML RetrievalConfig; defaults when unset")
+    index_stats_path: str | None = Field(
+        default=None, description="JSON the ingest adds its cost and time to, and the eval reads"
+    )
     api_key: str | None = Field(default=None, description="Bearer token for the HTTP API when set")
     log_level: str = "INFO"
