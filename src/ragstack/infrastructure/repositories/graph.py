@@ -92,18 +92,38 @@ def _acl(principal: Principal) -> dict[str, Any]:
     return {"tenant": principal.tenant_id, "user": principal.user_id, "groups": list(principal.group_ids)}
 
 
+_GRAPH_MODEL = "SELECT model FROM graph_embedder"
+_MISMATCH = (
+    "graph vectors were built by {0} and this process embeds with {1}: "
+    "re-ingest the corpus with the graph enabled before searching it"
+)
+
+
 class PostgresGraph:
     def __init__(
-        self, pool: AsyncConnectionPool, synonym_threshold: float = 0.8, synonym_k: int = 20
+        self,
+        pool: AsyncConnectionPool,
+        synonym_threshold: float = 0.8,
+        synonym_k: int = 20,
+        embedder: str = "",
     ) -> None:
         self.pool = pool
         self.synonym_threshold = synonym_threshold
         self.synonym_k = synonym_k
+        self.embedder = embedder
 
     async def add(self, tenant_id: str, batch: GraphBatch) -> None:
         phrases = [(pid, tenant_id, text, vec) for pid, (text, vec) in batch.phrases.items()]
         facts = [(f.chunk_id, f.subject_id, f.triple.predicate, f.object_id, f.vector) for f in batch.facts]
         async with self.pool.connection() as conn, conn.cursor() as cur:  # one transaction
+            await cur.execute(
+                "INSERT INTO graph_embedder (id, model) VALUES (1, %s) ON CONFLICT (id) DO NOTHING",
+                (self.embedder,),
+            )
+            await cur.execute(_GRAPH_MODEL)
+            built_with = (await cur.fetchone())[0]  # type: ignore[index]
+            if built_with != self.embedder:
+                raise RuntimeError(_MISMATCH.format(built_with, self.embedder))
             await cur.executemany(
                 "INSERT INTO graph_phrases (id, tenant_id, text, embedding) VALUES (%s,%s,%s,%s) "
                 "ON CONFLICT (id) DO NOTHING",
@@ -121,6 +141,10 @@ class PostgresGraph:
 
     async def top_facts(self, principal: Principal, query_vector: list[float], k: int) -> list[FactHit]:
         async with self.pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
+            await cur.execute(_GRAPH_MODEL)
+            built = await cur.fetchone()
+            if built is not None and built["model"] != self.embedder:
+                raise RuntimeError(_MISMATCH.format(built["model"], self.embedder))
             await cur.execute(_TOP_FACTS, {**_acl(principal), "qvec": query_vector, "k": k})
             rows = await cur.fetchall()
         return [
