@@ -14,3 +14,6 @@ evals/runs*/
 evals/graph-sample/.viz-projects.json
 frontend/node_modules/
 src/ragstack/interfaces/viz/web/
+
+# generated blueprint pages
+docs/blueprint/
