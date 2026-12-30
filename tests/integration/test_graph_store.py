@@ -287,7 +287,7 @@ async def test_a_database_in_the_middle_of_a_switch_gets_graph_tables_for_both_m
             await conn.execute(
                 "INSERT INTO embedding_models (name, dimension, status) VALUES ('new', 8, 'building')"
             )
-        assert await migrate(pool, 3, "old") == ["0005_graph.sql"]
+        assert await migrate(pool, 3, "old") == ["0005_graph.sql", "0006_jobs.sql"]
         tables = "SELECT count(*) FROM pg_tables WHERE tablename LIKE 'graph%' AND tablename ~ '_[12]$'"
         assert await scalar(pool, tables) == 6
     finally:
