@@ -18,9 +18,9 @@ class Health(BaseModel):
 
 
 class IngestResponse(BaseModel):
+    job_id: str
     document_id: str
     source_name: str
-    chunks: int
 
 
 class DocumentResponse(BaseModel):
