@@ -42,7 +42,7 @@ class FakeDocuments:
     def __init__(self) -> None:
         self.saved: list[tuple[Document, list[AccessGrant], list[Chunk], list[list[float]]]] = []
 
-    async def add_with_chunks(self, document, grants, chunks, embeddings) -> None:
+    async def add_with_chunks(self, document, grants, chunks, embeddings, next_job=None) -> None:
         self.saved.append((document, grants, chunks, embeddings))
 
 
