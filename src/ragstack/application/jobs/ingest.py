@@ -16,7 +16,13 @@ class IngestJob:
         path = Path(job.path)
         if not path.is_file():
             raise PermanentJobError(f"{job.id}: {path} is gone, so this upload cannot be read again")
-        prepared = await self.pipeline.prepare(path, job.tenant_id, job.grants, document_id=job.document_id)
+        prepared = await self.pipeline.prepare(
+            path,
+            job.tenant_id,
+            job.grants,
+            document_id=job.document_id,
+            source_name=job.source_name,
+        )
         next_job = (
             Job(
                 lane="graph",
@@ -28,4 +34,3 @@ class IngestJob:
             else None
         )
         await self.pipeline.save(prepared, next_job)
-        path.unlink(missing_ok=True)
