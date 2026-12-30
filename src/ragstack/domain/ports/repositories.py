@@ -14,6 +14,7 @@ class DocumentRepository(Protocol):
         chunks: list[Chunk],
         embeddings: list[list[float]],
         next_job: Job | None = None,
+        finished_job: Job | None = None,
     ) -> None:
         """Replaces the document and saves the aggregate atomically: all of it or none of it."""
         ...
