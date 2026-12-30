@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol, runtime_checkable
 
-from ragstack.domain.models import AccessGrant, Chunk, Document, EvalRun, Principal, Trace
+from ragstack.domain.models import AccessGrant, Chunk, Document, EvalRun, Job, Principal, Trace
 
 
 @runtime_checkable
@@ -13,8 +13,9 @@ class DocumentRepository(Protocol):
         grants: list[AccessGrant],
         chunks: list[Chunk],
         embeddings: list[list[float]],
+        next_job: Job | None = None,
     ) -> None:
-        """Saves the Document aggregate (document, grants, chunks) atomically: all of it or none of it."""
+        """Replaces the document and saves the aggregate atomically: all of it or none of it."""
         ...
 
     async def get(self, tenant_id: str, document_id: str) -> Document | None: ...
@@ -26,6 +27,7 @@ class DocumentRepository(Protocol):
 class ChunkRepository(Protocol):
     async def get_many(self, chunk_ids: list[str]) -> list[Chunk]: ...
     async def siblings(self, chunk: Chunk, window: int) -> list[Chunk]: ...
+    async def by_document(self, document_id: str) -> list[Chunk]: ...
     async def count(self, tenant_id: str) -> int: ...
 
 
