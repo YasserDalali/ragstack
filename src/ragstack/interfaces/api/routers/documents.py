@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import tempfile
 from pathlib import Path
 
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile, status
@@ -13,7 +12,7 @@ from ..schemas import DocumentResponse, ExposureItem, IngestResponse
 router = APIRouter(prefix="/documents", tags=["documents"], dependencies=[AuthDep])
 
 
-@router.post("", response_model=IngestResponse, status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=IngestResponse, status_code=status.HTTP_202_ACCEPTED)
 async def ingest(
     c: ContainerDep,
     who: CallerDep,
@@ -23,14 +22,18 @@ async def ingest(
     everyone: bool = False,
 ) -> IngestResponse:
     tenant, _ = who
-    suffix = Path(file.filename or "").suffix.lower()
+    name = Path(file.filename or "upload").name
+    suffix = Path(name).suffix.lower()
     if suffix not in c.ingestion.supported_suffixes:
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, f"unsupported format {suffix!r}")
-    with tempfile.TemporaryDirectory(prefix="ragstack-") as tmp:
-        path = Path(tmp) / Path(file.filename or "upload").name
-        path.write_bytes(await file.read())
-        doc, n = await c.ingest_document(path, tenant, users=users, groups=groups, everyone=everyone)
-    return IngestResponse(document_id=doc.id, source_name=doc.source_name, chunks=n)
+    body = await file.read()
+    if len(body) > c.settings.max_upload_bytes:
+        raise HTTPException(
+            status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            f"{name} is larger than {c.settings.max_upload_bytes} bytes",
+        )
+    job = await c.enqueue_ingest(tenant, name, suffix, body, users, groups, everyone)
+    return IngestResponse(job_id=job.id, document_id=job.document_id, source_name=name)
 
 
 @router.get("", response_model=list[DocumentResponse])
