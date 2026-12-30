@@ -1,0 +1,202 @@
+{
+  "tenant": "graph-sample",
+  "source": "MuSiQue (CC BY 4.0) with the seeded ACL layer of evals/multihop",
+  "users": [
+    {
+      "id": "all-access",
+      "groups": [
+        "g1",
+        "g2",
+        "g3",
+        "g4"
+      ],
+      "label": "all-access"
+    },
+    {
+      "id": "user-g1",
+      "groups": [
+        "g1"
+      ],
+      "label": "user-g1"
+    },
+    {
+      "id": "user-g2",
+      "groups": [
+        "g2"
+      ],
+      "label": "user-g2"
+    },
+    {
+      "id": "user-g3",
+      "groups": [
+        "g3"
+      ],
+      "label": "user-g3"
+    },
+    {
+      "id": "user-public",
+      "groups": [],
+      "label": "user-public"
+    }
+  ],
+  "docs": [
+    {
+      "file": "corpus/everyone/musique-00044.md",
+      "everyone": true
+    },
+    {
+      "file": "corpus/everyone/musique-00402.md",
+      "everyone": true
+    },
+    {
+      "file": "corpus/everyone/musique-00911.md",
+      "everyone": true
+    },
+    {
+      "file": "corpus/everyone/musique-01715.md",
+      "everyone": true
+    },
+    {
+      "file": "corpus/everyone/musique-02016.md",
+      "everyone": true
+    },
+    {
+      "file": "corpus/everyone/musique-02216.md",
+      "everyone": true
+    },
+    {
+      "file": "corpus/everyone/musique-04478.md",
+      "everyone": true
+    },
+    {
+      "file": "corpus/everyone/musique-04827.md",
+      "everyone": true
+    },
+    {
+      "file": "corpus/everyone/musique-06446.md",
+      "everyone": true
+    },
+    {
+      "file": "corpus/g1/musique-01709.md",
+      "groups": [
+        "g1"
+      ]
+    },
+    {
+      "file": "corpus/g1/musique-06438.md",
+      "groups": [
+        "g1"
+      ]
+    },
+    {
+      "file": "corpus/g1/musique-10890.md",
+      "groups": [
+        "g1"
+      ]
+    },
+    {
+      "file": "corpus/g2/musique-00870.md",
+      "groups": [
+        "g2"
+      ]
+    },
+    {
+      "file": "corpus/g2/musique-02020.md",
+      "groups": [
+        "g2"
+      ]
+    },
+    {
+      "file": "corpus/g2/musique-02026.md",
+      "groups": [
+        "g2"
+      ]
+    },
+    {
+      "file": "corpus/g2/musique-03987.md",
+      "groups": [
+        "g2"
+      ]
+    },
+    {
+      "file": "corpus/g3/musique-00059.md",
+      "groups": [
+        "g3"
+      ]
+    },
+    {
+      "file": "corpus/g3/musique-00221.md",
+      "groups": [
+        "g3"
+      ]
+    },
+    {
+      "file": "corpus/g3/musique-00673.md",
+      "groups": [
+        "g3"
+      ]
+    },
+    {
+      "file": "corpus/g3/musique-02208.md",
+      "groups": [
+        "g3"
+      ]
+    },
+    {
+      "file": "corpus/g3/musique-04482.md",
+      "groups": [
+        "g3"
+      ]
+    },
+    {
+      "file": "corpus/g3/musique-07051.md",
+      "groups": [
+        "g3"
+      ]
+    },
+    {
+      "file": "corpus/g4/musique-06911.md",
+      "groups": [
+        "g4"
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "goal": "permission",
+      "as": "user-public",
+      "text": "What county is Erik Hort's birthplace a part of?",
+      "note": "The facts exist, but Erik Hort's page is in group g3. A public user cannot read it, so the answer is declined."
+    },
+    {
+      "goal": "insufficient",
+      "as": "all-access",
+      "text": "What is Marilou Berry's date of birth?",
+      "note": "The user may read every page, but no page states it. The answer is declined for lack of evidence."
+    },
+    {
+      "goal": "correct",
+      "as": "all-access",
+      "text": "Where was Erik Hort born?",
+      "note": "One page states it: Montebello, New York. A cited answer."
+    },
+    {
+      "goal": "usecase",
+      "for": [
+        "graph"
+      ],
+      "as": "all-access",
+      "text": "Who is the child of the first person who gave in person state of the union?",
+      "note": "Three hops: State of the Union, Woodrow Wilson, Jessie Woodrow Wilson Sayre. The graph walk connects pages that share no words."
+    },
+    {
+      "goal": "usecase",
+      "for": [
+        "hybrid"
+      ],
+      "as": "user-public",
+      "text": "Which ship is DD-567?",
+      "note": "A rare token. Keyword search finds the page by its exact code, where meaning alone would blur it."
+    }
+  ]
+}

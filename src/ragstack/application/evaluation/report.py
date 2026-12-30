@@ -15,15 +15,17 @@ _COLUMNS = [
     "leak_rate",
     "latency_p50_ms",
     "cost_usd_per_query",
+    "index_cost_usd",
+    "index_seconds",
 ]
 
 
 def _fmt(v: float | None, key: str) -> str:
     if v is None or (isinstance(v, float) and math.isnan(v)):
         return "–"
-    if key.endswith("_ms"):
+    if key.endswith("_ms") or key == "index_seconds":
         return f"{v:.0f}"
-    if key.startswith("cost"):
+    if key.startswith("cost") or key == "index_cost_usd":
         return f"${v:.4f}"
     return f"{v:.3f}"
 

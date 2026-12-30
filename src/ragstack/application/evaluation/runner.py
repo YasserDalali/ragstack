@@ -6,15 +6,14 @@ import math
 from collections.abc import Callable
 from typing import Any
 
+from ragstack.application.metering import cost_usd
 from ragstack.application.use_cases import Ask
 from ragstack.domain.models import EvalCase, EvalRun
 from ragstack.domain.ports import EvalRepository
 
+from .index_stats import merge_index_stats
 from .judge import Judge
 from .metrics import leak_rate, mrr, ndcg_at_k, recall_at_k, refusal_correct
-
-# ponytail: flat prices for the models we actually use; replace with a table when models multiply
-_USD_PER_MTOK = {"in": 3.0, "out": 15.0}
 
 
 def _doc_key(rc: Any, wanted: set[str]) -> str:
@@ -43,7 +42,13 @@ class EvalRunner:
         self.repo = repo
         self.k = k
 
-    async def run(self, name: str, config: dict[str, Any], cases: list[EvalCase]) -> EvalRun:
+    async def run(
+        self,
+        name: str,
+        config: dict[str, Any],
+        cases: list[EvalCase],
+        index_stats: dict[str, float] | None = None,
+    ) -> EvalRun:
         ask = self.ask_factory()
         rows: list[dict[str, Any]] = []
         for case in cases:
@@ -56,13 +61,18 @@ class EvalRunner:
             doc_ids = [_doc_key(rc, relevant_docs | forbidden_docs) for rc in result.evidence]
             row: dict[str, Any] = {
                 "id": case.id,
+                "tags": case.tags,
                 "refused": result.answer.refused,
                 "attempts": result.trace.attempts,
                 "latency_ms": result.trace.total_ms,
                 "input_tokens": result.trace.input_tokens,
                 "output_tokens": result.trace.output_tokens,
                 "leak_rate": leak_rate(doc_ids, forbidden_docs) if forbidden_docs else None,
-                "refusal_correct": refusal_correct(result.answer.refused, case.should_refuse),
+                "refusal_correct": (
+                    None
+                    if case.should_refuse is None
+                    else refusal_correct(result.answer.refused, case.should_refuse)
+                ),
             }
             if case.relevant_pages:
                 # page-level: the honest metric for PDFs, where every question hits "the 10-K" anyway
@@ -117,12 +127,9 @@ class EvalRunner:
             metrics["latency_p95_ms"] = lat[min(len(lat) - 1, int(len(lat) * 0.95))]
         tokens_in = sum(int(r["input_tokens"]) for r in rows)
         tokens_out = sum(int(r["output_tokens"]) for r in rows)
-        metrics["cost_usd_per_query"] = (
-            ((tokens_in * _USD_PER_MTOK["in"] + tokens_out * _USD_PER_MTOK["out"]) / 1e6 / len(rows))
-            if rows
-            else 0.0
-        )
+        metrics["cost_usd_per_query"] = cost_usd(tokens_in, tokens_out) / len(rows) if rows else 0.0
         metrics["cases"] = float(len(rows))
+        merge_index_stats(metrics, index_stats)
         run = EvalRun(name=name, config=config, metrics=metrics, per_case=rows)
         if self.repo is not None:
             await self.repo.save(run)

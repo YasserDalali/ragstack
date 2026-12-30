@@ -9,13 +9,13 @@ from typing import Any
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
-from ragstack.domain.models import Principal
+from ragstack.domain.models import Principal, Trace
 from ragstack.domain.ports.search import SearchHit
 
 from .postgres import _chunk
 
-_SQL = """
-WITH visible AS (
+# The ACL rule, defined once. Every statement that returns chunk-derived data starts from this CTE.
+VISIBLE_CTE = """visible AS (
     SELECT d.id, d.source_name
     FROM documents d
     WHERE d.tenant_id = %(tenant)s AND d.deleted_at IS NULL
@@ -26,7 +26,12 @@ WITH visible AS (
                  OR (g.principal_type = 'user'  AND g.principal_id = %(user)s)
                  OR (g.principal_type = 'group' AND g.principal_id = ANY(%(groups)s)))
       )
-),
+)"""
+
+_SQL = (
+    "WITH "
+    + VISIBLE_CTE
+    + """,
 dense AS (
     SELECT c.id, 1 - (e.embedding <=> %(qvec)s::vector) AS score,
            row_number() OVER (ORDER BY e.embedding <=> %(qvec)s::vector) AS rank
@@ -56,7 +61,9 @@ JOIN chunks c ON c.id = x.id
 JOIN visible v ON v.id = c.document_id
 LEFT JOIN dense d ON d.id = x.id
 LEFT JOIN sparse s ON s.id = x.id
+ORDER BY d.rank NULLS LAST, s.rank  -- graph search returns this list as it is when no fact survives
 """
+)
 
 
 class PostgresHybridSearch:
@@ -72,6 +79,7 @@ class PostgresHybridSearch:
         query_vector: list[float] | None,
         dense_k: int,
         sparse_k: int,
+        trace: Trace | None = None,
     ) -> list[SearchHit]:
         if query_vector is None:
             query_vector = [0.0] * self.dimension

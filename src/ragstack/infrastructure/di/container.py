@@ -15,12 +15,15 @@ from ragstack.application.config import RetrievalConfig
 from ragstack.application.evaluation import EvalRunner
 from ragstack.application.evaluation.judge import Judge
 from ragstack.application.generation import EvidenceGrader, GroundedAnswerer
-from ragstack.application.ingestion import Contextualizer, IngestionPipeline
-from ragstack.application.retrieval import QueryPlanner, RetrievalPipeline
+from ragstack.application.ingestion import Contextualizer, GraphIndexer, IngestionPipeline, OpenIE
+from ragstack.application.metering import MeteredLLM
+from ragstack.application.retrieval import GraphSearchIndex, QueryPlanner, RetrievalPipeline
 from ragstack.application.use_cases import Ask, IngestDocument, Search
-from ragstack.domain.ports import LLM, DocumentParser, Embedder, Reranker
+from ragstack.domain.ports import LLM, DocumentParser, Embedder, Reranker, SearchIndex
 from ragstack.infrastructure.config.settings import Settings
 from ragstack.infrastructure.db.engine import active_model_id, embedding_table, make_pool, migrate
+from ragstack.infrastructure.db.models import embedded_chunks
+from ragstack.infrastructure.repositories.graph import PostgresGraph
 from ragstack.infrastructure.repositories.postgres import (
     PostgresAccess,
     PostgresAudit,
@@ -56,6 +59,21 @@ class Container:
             log.info("applied migrations: %s", applied)
         if check_model:  # refuses a model other than the stored vectors' own
             self.model_id = await active_model_id(self.pool, self.embedder)
+            vectors, chunks = await embedded_chunks(self.pool, self.model_id)
+            if vectors < chunks:  # e.g. ingested by an API that was not restarted after a switch
+                log.warning(
+                    "%d of %d chunks have no vector from the active model %s, so dense search cannot find "
+                    "them. Run `ragstack models reembed` to fill them in.",
+                    chunks - vectors,
+                    chunks,
+                    self.embedder.name,
+                )
+            if self.config.graph.enabled and (pending := await self.graph_store.count_pending()):
+                log.warning(
+                    "%d chunks have no graph, so graph retrieval finds them only through dense search. "
+                    "Run `ragstack graph build` for their tenants.",
+                    pending,
+                )
 
     async def stop(self) -> None:
         if self.pool is not None:
@@ -110,6 +128,8 @@ class Container:
         if s.reranker == "llm":
             from ragstack.infrastructure.rerankers.llm import LlmReranker
 
+            if s.llm == "google" and s.google_api_key:  # flash is already the small, fast tier
+                return LlmReranker(self.llm)
             if s.anthropic_api_key:
                 from ragstack.infrastructure.llm.anthropic import AnthropicLLM
 
@@ -135,7 +155,15 @@ class Container:
             from ragstack.infrastructure.llm.openai import OpenAiLLM
 
             return OpenAiLLM(s.openai_api_key, s.openai_chat_model)
-        if s.llm not in {"scripted", "anthropic", "openai"}:
+        if s.llm == "google" and s.google_api_key:
+            from ragstack.infrastructure.llm.google import GoogleAiLLM
+
+            return GoogleAiLLM(s.google_api_key, s.google_model)
+        if s.llm == "claude-code":
+            from ragstack.infrastructure.llm.claude_code import ClaudeCodeLLM
+
+            return ClaudeCodeLLM(s.claude_code_model, s.claude_code_bin)
+        if s.llm not in {"scripted", "anthropic", "openai", "google", "claude-code"}:
             log.warning("unknown llm %r, using scripted", s.llm)
         elif s.llm != "scripted":
             log.warning("no API key for llm=%s, using the scripted offline LLM", s.llm)
@@ -146,6 +174,14 @@ class Container:
     @cached_property
     def judge_llm(self) -> LLM:
         s = self.settings
+        if s.judge_model and s.llm == "google" and s.google_api_key:
+            from ragstack.infrastructure.llm.google import GoogleAiLLM
+
+            return GoogleAiLLM(s.google_api_key, s.judge_model)
+        if s.judge_model and s.llm == "claude-code":
+            from ragstack.infrastructure.llm.claude_code import ClaudeCodeLLM
+
+            return ClaudeCodeLLM(s.judge_model, s.claude_code_bin)
         if s.judge_model and s.anthropic_api_key:
             from ragstack.infrastructure.llm.anthropic import AnthropicLLM
 
@@ -179,7 +215,8 @@ class Container:
     # ---- repositories --------------------------------------------------------------------
     @cached_property
     def documents(self) -> PostgresDocuments:
-        return PostgresDocuments(self._pool(), self.embedding_table)
+        assert self.model_id is not None, "call Container.start() first"
+        return PostgresDocuments(self._pool(), self.model_id)
 
     @cached_property
     def chunks(self) -> PostgresChunks:
@@ -198,15 +235,38 @@ class Container:
         return PostgresEvals(self._pool())
 
     @cached_property
-    def index(self) -> PostgresHybridSearch:
+    def graph_store(self) -> PostgresGraph:
+        assert self.model_id is not None, "call Container.start() first"
+        g = self.config.graph
+        return PostgresGraph(self._pool(), self.model_id, g.synonym_threshold, g.synonym_k)
+
+    @cached_property
+    def hybrid(self) -> PostgresHybridSearch:
         return PostgresHybridSearch(self._pool(), self.embedder.dimension, self.embedding_table)
+
+    @cached_property
+    def index(self) -> SearchIndex:
+        """Hybrid search, or HippoRAG 2 over it when `graph.enabled`."""
+        if self.config.graph.enabled:
+            return GraphSearchIndex(self.hybrid, self.graph_store, self.llm, self.config.graph)
+        return self.hybrid
 
     # ---- pipelines & use cases -----------------------------------------------------------
     @cached_property
+    def index_llm(self) -> MeteredLLM:
+        """The LLM as indexing uses it: its totals are what this process spent on building the index."""
+        return MeteredLLM(self.llm)
+
+    @cached_property
+    def graph_indexer(self) -> GraphIndexer:
+        return GraphIndexer(OpenIE(self.index_llm), self.embedder, self.graph_store)
+
+    @cached_property
     def ingestion(self) -> IngestionPipeline:
-        ctx = Contextualizer(self.llm) if self.config.chunking.contextual else None
+        ctx = Contextualizer(self.index_llm) if self.config.chunking.contextual else None
+        graph = self.graph_indexer if self.config.graph.enabled else None
         return IngestionPipeline(
-            self.parsers, self.embedder, self.documents, self.chunks, ctx, self.config.chunking
+            self.parsers, self.embedder, self.documents, self.chunks, ctx, self.config.chunking, graph=graph
         )
 
     @cached_property

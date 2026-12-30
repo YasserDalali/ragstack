@@ -53,6 +53,17 @@ async def test_hybrid_hits_carry_both_ranks(container, tenant, seeded):
     assert [s.name for s in trace.steps] == ["embed", "hybrid_search", "rerank"]
 
 
+async def test_the_index_returns_dense_hits_in_order_then_the_rest(container, tenant, seeded):
+    alice = await container.access.resolve(tenant, "alice")
+    question = "deployctl rollback"
+    vector = await container.embedder.embed_query(question)
+    hits = await container.hybrid.search(alice, question, vector, 5, 10)
+    ranks = [h.dense_rank for h in hits]
+    assert ranks[:5] == [1, 2, 3, 4, 5] and set(ranks[5:]) <= {None}
+    rest = [h.sparse_rank for h in hits[5:]]
+    assert rest == sorted(rest)
+
+
 async def test_sparse_matches_long_questions_with_missing_words(container, tenant, seeded):
     """Regression: the old full-text query ANDed every word, so long questions got no sparse hits."""
     hits, _ = await container.search(

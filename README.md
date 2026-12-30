@@ -38,6 +38,7 @@ filtered out after retrieval, it was never retrieved, never ranked, never logged
 | grounded generation | every `[n]` must name a passage the model was actually shown, else it is dropped; an answer left with no valid citation is refused, as is weak evidence or `NOT_IN_DOCS`. Whether the cited passage *supports* the sentence is measured by the eval judge (citation precision), not checked at runtime |
 | audit | every question and every chunk shown to whom; `GET /v1/documents/{id}/exposures` |
 | evals | recall@k, MRR, nDCG, faithfulness, citation precision, correctness, refusal correctness, **leak rate**, latency, cost; configs compared in one table; any leak fails CI |
+| graph retrieval | optional HippoRAG 2 (`graph.enabled`): an LLM extracts facts at ingest, and Personalized PageRank walks only the facts the asking user may read |
 | provenance | ingestion through docparse: each chunk keeps page + normalized bbox, so a citation points at a rectangle on a page |
 
 ## Architecture
@@ -51,8 +52,8 @@ src/ragstack/
 │                      agent loop, evaluation (metrics, judge, runner, report), use cases
 ├── infrastructure/    db (schema, pool, migrations), repositories (Postgres + the hybrid CTE),
 │                      embeddings (fastembed, OpenAI, hashing), rerankers (fastembed, Cohere, lexical),
-│                      llm (Anthropic, OpenAI, scripted), parsers (docparse, text), di container
-└── interfaces/        FastAPI (documents, ask, search, health) · Typer CLI (ingest, ask, search, eval, user)
+│                      llm (Anthropic, OpenAI, Google, Claude Code, scripted), parsers (docparse, text), di container
+└── interfaces/        FastAPI (documents, ask, search, health) · Typer CLI (ingest, ask, search, eval, user, models, graph)
 ```
 
 Dependency rule: arrows point inward. The domain imports nothing from the project. Every engine
@@ -105,12 +106,89 @@ uv run ragstack ask "Who approves an expense of 20,000 EUR?" --user alice     # 
 make eval         # every config in evals/configs over evals/golden → comparison table
 ```
 
-Set `RAGSTACK_ANTHROPIC_API_KEY` (or OpenAI) for real answers; the scripted LLM is a test double
-that answers from lexical overlap so the control flow stays testable offline.
+Set `RAGSTACK_ANTHROPIC_API_KEY` (or OpenAI, or `RAGSTACK_LLM=google` with `RAGSTACK_GOOGLE_API_KEY`) for
+real answers. With no key, `RAGSTACK_LLM=claude-code` uses the login of a local Claude Code, a second or two
+slower per call. The scripted LLM is a test double that answers from lexical overlap, so the control flow
+stays testable offline.
 
 HTTP: `ragstack serve` → `POST /v1/documents` (multipart + `users`/`groups`/`everyone`),
 `POST /v1/ask`, `GET /v1/search?q=`, `GET /v1/documents/{id}/exposures`. Identity arrives as
 `X-User-Id` / `X-Tenant-Id` from whatever sits in front (gateway, SSO); groups never do.
+
+## Switching the embedding model
+
+The database records which model made its vectors, and each model keeps its vectors in its own table.
+Starting with another model configured is refused with `EmbeddingModelMismatch`. To change model
+without wiping the database, re-embed the stored chunks with `ragstack models`:
+
+```bash
+ragstack models list            # every model: id, status, name, and how many of the chunks it has embedded
+ragstack models reembed         # embed every chunk the configured model has no vector for yet
+ragstack models activate        # make the configured model the active one
+ragstack models drop <name>     # delete a retired model's vectors
+```
+
+1. Configure the new model in the shell that runs these commands (`RAGSTACK_EMBEDDER`, then
+   `RAGSTACK_FASTEMBED_MODEL`, or `RAGSTACK_OPENAI_EMBEDDING_MODEL` with
+   `RAGSTACK_EMBEDDING_DIMENSION`). Leave the running API on the old model.
+2. `ragstack models reembed` fills the new model's table from the stored `context` and `text`, so
+   it needs no original files. It commits per batch: if it stops, run it again and it resumes.
+   Search keeps using the old model the whole time.
+3. `ragstack models activate` blocks writes to `chunks`, checks that every chunk has a vector from
+   the new model, and switches. If documents were ingested since step 2 it refuses with
+   `EmbeddingModelNotReady` and changes nothing: run `reembed` again, then `activate`.
+4. Restart the API with the new model configured. Until then it still searches the old model's
+   vectors, and its ingests are refused with `EmbeddingModelSwitched` (nothing is saved) instead of
+   storing vectors the new model would never see.
+5. `ragstack models drop <old name>`, with the name as `models list` prints it, once you no longer
+   need a rollback. The active model cannot be dropped.
+
+Rollback, before the drop: configure the old model again, `reembed` (it embeds what was ingested
+since the switch), `activate`, restart the API.
+
+If startup logs that some chunks have no vector from the active model, run `ragstack models reembed`
+with the active model configured. It embeds only the missing ones and the model stays active.
+
+## Graph retrieval
+
+[`evals/configs/graph/hipporag2.yaml`](evals/configs/graph/hipporag2.yaml) turns on HippoRAG 2
+([paper](https://arxiv.org/abs/2502.14802)): facts extracted from each chunk form a graph, and a question is
+answered from the passages that a walk over that graph ranks highest. It is meant for questions that need
+facts from several passages. It has not been measured here yet.
+
+```bash
+ragstack ingest docs/*.md --everyone --config evals/configs/graph/hipporag2.yaml   # new documents
+ragstack graph build --tenant default                  # documents that are already stored
+ragstack ask "..." --user alice --config evals/configs/graph/hipporag2.yaml
+```
+
+Extraction costs two LLM calls per chunk, and each search one more. `graph build` only does chunks that have
+no graph, so running it again finishes a stopped run and retries the chunks that failed.
+
+## The retrieval lab
+
+`make web && uv run ragstack viz` opens a local page that shows, for any user, the documents and the graph they
+can see, and runs a question step by step: candidates, facts, ranking, answer, and a check that nothing the user
+may not read was touched. It has no login and shows every document to whoever opens it, so it answers this
+machine only and refuses other websites. Guide, with a 23-page sample: [docs/hipporag2-sample.md](docs/hipporag2-sample.md).
+
+## Upgrading an existing database
+
+Migrations run on startup and with `ragstack migrate`. Two of them change how vectors are stored
+and have no down migration:
+
+- `0003_embedding_models` adopts the existing vectors as the model you have configured. It only
+  checks the dimension, and fails without changing anything if that differs.
+- `0004_chunk_embeddings` moves the vectors from `chunks.embedding` into `chunk_emb_1` and drops
+  the column.
+
+So before the first start of this version on a database created by an older one:
+
+1. Back it up: `pg_dump --format=custom --file=ragstack-before-upgrade.dump "$RAGSTACK_DATABASE_URL"`.
+2. Keep the embedder that created the stored vectors configured. A different model of the same
+   dimension would be recorded as their source and search would compare unrelated vectors.
+
+To go back, restore the dump with `pg_restore` and run the older version.
 
 ## Evaluation
 
@@ -212,12 +290,71 @@ What it says:
 Open: the faithfulness judge returned no parseable score on these long-evidence cases, so that
 column is left out here rather than guessed.
 
+### Multi-hop and simple QA with permissions (MuSiQue, 2Wiki, HotpotQA, NQ, PopQA)
+
+Five public QA sets, in the slices HippoRAG 2 reports on (its
+[Hugging Face dataset](https://huggingface.co/datasets/osunlp/HippoRAG_2)). They test whether
+retrieval can chain facts across passages, and, with the access layer below, what permissions do to
+those chains. The [graph retriever](#graph-retrieval) is compared on them like any other config, as shown below.
+
+```bash
+make hotpotqa SIZE=smoke      # 50 questions, quick check
+make musique  SIZE=sample     # 200 questions (default)
+make popqa    SIZE=full       # every question in the slice, the full corpus
+```
+
+`make 2wiki`, `make nq` and `make musique` work the same way. Each target downloads the data once
+into `.data/multihop/raw`, builds `.data/multihop/<dataset>-<size>/`, seeds a tenant of its own
+(`mh-<dataset>-<size>-s<seed>-p<public share>`) and runs every config in `evals/configs`. Ingest always
+adds documents, so running a target twice on one database stores its corpus twice and lowers recall. To
+try another config on a seeded corpus, run only the target's last two commands, `ragstack eval`.
+
+Mind the bill: `sample` is 400 cases for each of the 7 configs, and a case costs a grading call, an
+answer and the judge's calls. Start with `smoke`, or run `ragstack eval` with one `--config`.
+
+| size | questions | corpus | same data as the paper? |
+|---|---|---|---|
+| `full` | all in the slice | the full corpus | yes, for the `baseline` cases |
+| `sample` | 200, chosen by the seed | passages of those questions | no, fewer distractors |
+| `smoke` | 50, a subset of `sample` | passages of those questions | no, fewer distractors |
+
+**Access layer.** These sets have no users, so a seed adds them. Each passage is one document and
+goes to one of four groups (`g1` to `g4`) or to everyone (40% by default; `--public-share`). Each
+question becomes two cases: one for `all-access`, who reads everything, and one for a seeded
+restricted user (`user-g1` to `user-g4`, or `user-public`). The two kinds are run and reported apart
+(`--tag baseline`, `--tag restricted`).
+
+For the restricted user, every passage of the question's context they cannot read counts toward the leak
+rate, not only the supporting ones. If a supporting passage is locked the chain is broken and the case
+expects a refusal. If a passage of the context they can read still states the answer word for word, the
+case is tagged `answer_readable` and refusal is not scored, because both outcomes are fair. Answers the
+question itself names ("A or B?") and yes/no answers never count as stated. A user in one group reads
+about 55% of passages, so most restricted multi-hop cases have a locked hop by design. Each result row
+keeps the case's tags, with `n_support=<k>` and `n_locked=<k>`, for splitting further.
+
+**Graph retrieval and indexing cost.** The graph config is not in `evals/configs`, because every config there
+runs on an index without a graph. To compare it, build the graph of a seeded tenant, then run it alone:
+
+```bash
+ragstack graph build --tenant mh-musique-smoke-s7-p0.4 --index-stats .data/musique-graph.json
+ragstack eval .data/multihop/musique-smoke/golden.jsonl --tag baseline \
+  --config evals/configs/graph/hipporag2.yaml --index-stats .data/musique-graph.json
+```
+
+`--index-stats` on `graph build` and `ingest` adds up the cost, time and tokens of indexing in a JSON file
+(`index_cost_usd`, `index_seconds`, `index_tokens_in`, `index_tokens_out`). With it, `ragstack eval` shows
+index cost and time next to the cost and latency per query, which are always reported.
+
+**Not measured here yet:** NQ and PopQA beyond the unit tests, token F1 and exact match (correctness uses the LLM judge), and any
+result numbers. Check each source dataset's licence before redistributing data. Only the lab's
+23 MuSiQue passages are committed here, with their source in `evals/graph-sample/manifest.json`.
+
 ## Status
 
 - [x] hybrid search with ACL in the statement, RRF, reranking, sibling expansion
 - [x] contextual chunks, query rewrite / multi-query / HyDE, agentic grade-rewrite-retry
 - [x] grounded answers, citation references checked against shown evidence, refusal, audit trail
-- [x] eval harness with leak gate in CI; 17 tests against real pgvector
+- [x] eval harness with leak gate in CI; integration tests against real pgvector and BM25
 - [x] BEIR adapter (`make beir`), SciFact table above; real BM25 via ParadeDB `pg_search`
 - [ ] reranker that helps on SciFact (bge-reranker on a GPU, or Cohere), full 300-claim run
 - [x] FinanceBench: six real 10-Ks via docparse, page-level recall, cross-company ACL cases
@@ -225,7 +362,8 @@ column is left out here rather than guessed.
 - [ ] ablation of `claude-retrieval`: drop each part, keep only what pays for its latency
 - [ ] scale benchmark: millions of synthetic chunks, many tenants, ACL selectivity vs HNSW plans
 - [ ] judge calibration: 50 human-labelled cases, Cohen's κ against the LLM judge
-- [ ] knowledge-graph retrieval mode (LightRAG-style local/global) behind the same `SearchIndex` port
+- [x] graph retrieval (HippoRAG 2) behind the same `SearchIndex` port, walking only what the user may read
+- [ ] HippoRAG 2 measured on the multi-hop sets against `hybrid-rerank`
 - [ ] streaming answers, Redis cache for repeated questions
 
 ## Development

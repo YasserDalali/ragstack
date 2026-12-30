@@ -1,0 +1,8 @@
+# HippoRAG 2 with per-user ACL. Not in evals/configs/*.yaml on purpose: the make targets run every config there
+# on an index that has no graph. Build the graph first, then evaluate:
+#   uv run ragstack graph build --tenant TENANT
+#   uv run ragstack eval GOLDEN --config evals/configs/graph/hipporag2.yaml
+name: hipporag2-acl
+graph: {enabled: true}
+search: {dense_k: 100, sparse_k: 0, rerank: false, final_k: 10}
+agent: {grade: true, max_retries: 0}

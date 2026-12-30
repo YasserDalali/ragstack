@@ -18,7 +18,7 @@ class FakeIndex:
     def __init__(self) -> None:
         self.queries: list[str] = []
 
-    async def search(self, principal, query_text, query_vector, dense_k, sparse_k):
+    async def search(self, principal, query_text, query_vector, dense_k, sparse_k, trace=None):
         self.queries.append(query_text)
         if "rollback" in query_text.lower():
             text = "Rollback is performed with deployctl rollback. The previous two releases are kept warm."

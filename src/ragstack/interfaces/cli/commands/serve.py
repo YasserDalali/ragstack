@@ -19,3 +19,18 @@ def migrate() -> None:
         typer.echo("✓ schema up to date")
 
     run(go)
+
+
+def viz(
+    port: int = 8090,
+    config: str = typer.Option("evals/configs/graph/hipporag2.yaml", help="RetrievalConfig YAML"),
+) -> None:
+    """The retrieval lab on your Postgres: what each user can see, and every retrieval step. It has no login
+    and shows every document, so it answers this machine only."""
+    import uvicorn
+
+    from ragstack.infrastructure.config.settings import Settings
+    from ragstack.infrastructure.di.container import build_container, load_config
+    from ragstack.interfaces.viz.app import create_app
+
+    uvicorn.run(create_app(build_container(Settings(), load_config(config))), host="127.0.0.1", port=port)

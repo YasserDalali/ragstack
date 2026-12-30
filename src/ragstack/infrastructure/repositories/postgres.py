@@ -8,6 +8,7 @@ from typing import Any
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
+from ragstack.domain.exceptions import EmbeddingModelSwitched
 from ragstack.domain.models import (
     AccessGrant,
     Chunk,
@@ -17,6 +18,7 @@ from ragstack.domain.models import (
     PrincipalType,
     Trace,
 )
+from ragstack.infrastructure.db.engine import embedding_table
 
 
 def _chunk(row: dict[str, Any]) -> Chunk:
@@ -59,9 +61,10 @@ _INSERT_CHUNKS = (
 
 
 class PostgresDocuments:
-    def __init__(self, pool: AsyncConnectionPool, embedding_table: str) -> None:
+    def __init__(self, pool: AsyncConnectionPool, model_id: int) -> None:
         self.pool = pool
-        self.embedding_table = embedding_table
+        self.model_id = model_id  # the embedding model this process embeds with
+        self.embedding_table = embedding_table(model_id)
 
     async def add_with_chunks(
         self,
@@ -91,6 +94,13 @@ class PostgresDocuments:
                 )
             async with conn.cursor() as cur:
                 await cur.executemany(_INSERT_CHUNKS, rows)
+                # `models activate` locks chunks, so the insert above waits out a switch in progress and this
+                # sees its result. A process still on the old model must not save vectors the new one lacks.
+                await cur.execute(
+                    "SELECT 1 FROM embedding_models WHERE id = %s AND status = 'active'", (self.model_id,)
+                )
+                if await cur.fetchone() is None:
+                    raise EmbeddingModelSwitched()
                 await cur.executemany(
                     f"INSERT INTO {self.embedding_table} (chunk_id, embedding) VALUES (%s,%s)", vectors
                 )

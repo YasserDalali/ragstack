@@ -37,11 +37,13 @@ class RetrievalPipeline:
         t1 = time.perf_counter()
 
         searches = [
-            self.index.search(principal, q, v, self.config.dense_k, self.config.sparse_k)
+            self.index.search(principal, q, v, self.config.dense_k, self.config.sparse_k, trace)
             for q, v in zip(plan.queries, vectors, strict=True)
         ]
         if hyde_vec is not None:
-            searches.append(self.index.search(principal, plan.queries[0], hyde_vec, self.config.dense_k, 0))
+            searches.append(
+                self.index.search(principal, plan.queries[0], hyde_vec, self.config.dense_k, 0, trace)
+            )
         results = await asyncio.gather(*searches)
         labels = list(plan.queries) + (["hyde"] if hyde_vec is not None else [])
         fused = reciprocal_rank_fusion(list(zip(labels, results, strict=True)), k=self.config.rrf_k)

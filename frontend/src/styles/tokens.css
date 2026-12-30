@@ -1,0 +1,47 @@
+/* Apple design tokens. Values are from the Human Interface Guidelines (developer.apple.com/design/human-interface-guidelines):
+   Color > Specifications (system colors and grays, default appearance, light and dark), Typography (iOS Dynamic Type "Large"
+   styles). Surfaces, labels, separators and fills follow the UIKit semantic colors. shadcn/ui anatomy wears these tokens. */
+:root{
+  color-scheme:light dark;
+  /* system colors */
+  --blue:#0088FF;--red:#FF383C;--orange:#FF8D28;--yellow:#FFCC00;--green:#34C759;--mint:#00C8B3;--teal:#00C3D0;--cyan:#00C0E8;
+  --indigo:#6155F5;--purple:#CB30E0;--pink:#FF2D55;--brown:#AC7F5E;
+  /* system grays */
+  --gray:#8E8E93;--gray2:#AEAEB2;--gray3:#C7C7CC;--gray4:#D1D1D6;--gray5:#E5E5EA;--gray6:#F2F2F7;
+  /* surfaces: grouped background, then the card that sits on it */
+  --background:#ECECEC;--card:#FFFFFF;--card2:#FFFFFF;
+  /* labels, separators, fills */
+  --foreground:#000000;--label2:#3C3C4399;--label3:#3C3C434D;--label4:#3C3C432E;
+  --border:#3C3C434A;--border-opaque:#C6C6C8;
+  --fill:#78788033;--fill2:#78788029;--fill3:#7676801F;--tooltip:#1C1C1EEB;
+  /* text tints on a tinted fill: the increased-contrast values, so small text stays legible */
+  --blue-ink:#1E6EF4;--green-ink:#008932;--orange-ink:#C55300;--red-ink:#E9152D;--purple-ink:#B02FC2;
+  /* roles */
+  --muted:var(--gray5);--muted-foreground:var(--label2);--input:var(--gray5);--primary:var(--blue);--primary-foreground:#FFFFFF;
+  --secondary:var(--gray5);--secondary-foreground:var(--foreground);--destructive:var(--red);--success:var(--green);--warn:var(--orange);
+  --ring:#0088FF55;--radius:12px;--shadow:0 1px 2px #0000000d,0 4px 14px #0000000a;
+  /* type: SF Pro through the system stack, never embedded (the SF license forbids it). Sizes are the macOS built-in text
+     styles from the HIG Typography page (size/line height, px): Large Title 26/32, Title 1 22/26, Title 2 17/22, Title 3 15/20,
+     Headline 13/16 bold, Body 13/16, Callout 12/15, Subheadline 11/14, Footnote 10/13, Caption 10/13 */
+  --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro",system-ui,"Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,monospace;
+  --fs-large-title:26px;--fs-title1:22px;--fs-title2:17px;--fs-title3:15px;--fs-headline:13px;--fs-body:13px;
+  --fs-callout:12px;--fs-subhead:11px;--fs-footnote:10px;--fs-caption:10px;
+  /* macOS 26 (Tahoe): capsule controls, concentric radii, Liquid Glass materials */
+  --control-h:28px;--control-h-sm:24px;--r-window:26px;--r-card:12px;--r-field:8px;--r-capsule:999px;
+  --glass:#FFFFFF9E;--glass-thick:#F6F6F6E6;--glass-rim:#FFFFFF80;--glass-shadow:0 8px 30px #0000001f;--sidebar:#F6F6F6CC;
+  font:13px/16px var(--font);
+}
+@media (prefers-color-scheme:dark){:root{
+  --blue:#0091FF;--red:#FF4245;--orange:#FF9230;--yellow:#FFD600;--green:#30D158;--mint:#00DAC3;--teal:#00D2E0;--cyan:#3CD3FE;
+  --indigo:#6D7CFF;--purple:#DB34F2;--pink:#FF375F;--brown:#B78A66;
+  --gray2:#636366;--gray3:#48484A;--gray4:#3A3A3C;--gray5:#2C2C2E;--gray6:#1C1C1E;
+  --background:#282828;--card:#1E1E1E;--card2:#3A3A3C;
+  --foreground:#FFFFFF;--label2:#EBEBF599;--label3:#EBEBF54D;--label4:#EBEBF52E;
+  --border:#54545899;--border-opaque:#38383A;
+  --fill:#7878805C;--fill2:#78788052;--fill3:#7676803D;--tooltip:#48484AF2;
+  --blue-ink:#0091FF;--green-ink:#30D158;--orange-ink:#FF9230;--red-ink:#FF4245;--purple-ink:#DB34F2;
+  --ring:#0091FF66;--shadow:0 0 0 .5px #ffffff14,0 4px 14px #00000066;
+  --glass:#2C2C2E99;--glass-thick:#2A2A2CEB;--glass-rim:#FFFFFF2E;--glass-shadow:0 10px 36px #00000080;--sidebar:#2A2A2CCC;
+}}
+

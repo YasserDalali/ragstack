@@ -20,6 +20,11 @@ async def _configure(conn: AsyncConnection) -> None:
     pg_search warns on every join it cannot push down (our ACL join), so its planner warnings are off."""
     await conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
     await conn.execute("SET paradedb.planner_warnings = 'Off'")
+    # An HNSW scan returns ef_search rows (40 by default) and the ACL join drops some of them, so dense search
+    # silently came back short of dense_k. An iterative scan (pgvector 0.8+) goes on until the LIMIT is filled
+    # or hnsw.max_scan_tuples (20,000) is reached; strict order keeps the ranks that fusion reads correct.
+    await conn.execute("SET hnsw.iterative_scan = 'strict_order'")
+    await conn.execute("SET hnsw.ef_search = 200")
     await conn.commit()
     await register_vector_async(conn)
 

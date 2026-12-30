@@ -21,7 +21,7 @@ class EvalCase(BaseModel):
     forbidden_document_ids: list[str] = Field(
         default_factory=list, description="must never be retrieved for this user"
     )
-    should_refuse: bool = False
+    should_refuse: bool | None = Field(default=False, description="null: either is fine, do not score it")
     tags: list[str] = Field(default_factory=list)
 
 
