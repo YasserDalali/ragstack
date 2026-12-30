@@ -71,6 +71,11 @@ def _grants(grants: list[AccessGrant]) -> str:
     )
 
 
+async def finish(cur: AsyncCursor[Any], job: Job) -> None:
+    """Marks a job succeeded inside the caller's transaction, so its work and its state land together."""
+    await cur.execute(_DONE.format(table=TABLES[job.lane]), {"id": job.id})
+
+
 async def enqueue(cur: AsyncCursor[Any], job: Job) -> None:
     """Adds a job row inside the caller's transaction, so an ingest and its graph job land together."""
     await cur.execute(
