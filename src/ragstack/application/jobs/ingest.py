@@ -33,4 +33,4 @@ class IngestJob:
             if self.graph
             else None
         )
-        await self.pipeline.save(prepared, next_job)
+        await self.pipeline.save(prepared, next_job, job)
