@@ -21,7 +21,7 @@ from ragstack.domain.models import (
 )
 from ragstack.infrastructure.db.engine import embedding_table
 
-from .jobs import enqueue
+from .jobs import enqueue, finish
 
 
 def _chunk(row: dict[str, Any]) -> Chunk:
@@ -76,6 +76,7 @@ class PostgresDocuments:
         chunks: list[Chunk],
         embeddings: list[list[float]],
         next_job: Job | None = None,
+        finished_job: Job | None = None,
     ) -> None:
         rows = _chunk_rows(chunks)
         vectors = list(zip((c.id for c in chunks), embeddings, strict=True))  # fails before any write
@@ -112,6 +113,8 @@ class PostgresDocuments:
             )
             if next_job is not None:  # searchable and queued for its graph in the same commit
                 await enqueue(cur, next_job)
+            if finished_job is not None:
+                await finish(cur, finished_job)
 
     async def get(self, tenant_id: str, document_id: str) -> Document | None:
         async with self.pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
