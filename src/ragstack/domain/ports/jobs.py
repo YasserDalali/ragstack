@@ -1,0 +1,23 @@
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from typing import Protocol, runtime_checkable
+
+from ragstack.domain.models import Job, Lane
+
+Handler = Callable[[Job], Awaitable[None]]
+
+
+@runtime_checkable
+class JobQueue(Protocol):
+    async def add(self, job: Job) -> None: ...
+    async def take(self, lane: Lane) -> Job: ...
+    async def heartbeat(self, job: Job) -> None: ...
+    async def done(self, job: Job) -> None: ...
+    async def fail(self, job: Job, error: BaseException) -> None: ...
+
+
+@runtime_checkable
+class WorkerRunner(Protocol):
+    def start(self, lane: Lane, handler: Handler, count: int = 1) -> None: ...
+    async def stop(self) -> None: ...
