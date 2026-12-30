@@ -57,6 +57,7 @@ class IngestionPipeline:
         grants: list[AccessGrant],
         metadata: dict[str, object] | None = None,
         document_id: str | None = None,
+        source_name: str | None = None,
     ) -> PreparedDocument:
         parser = self._by_suffix.get(path.suffix.lower())
         if parser is None:
@@ -68,7 +69,7 @@ class IngestionPipeline:
 
         document = Document(
             tenant_id=tenant_id,
-            source_name=parsed.source_name,
+            source_name=source_name or parsed.source_name,
             media_type=parsed.media_type,
             metadata={**parsed.metadata, **(metadata or {})},
         )
