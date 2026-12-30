@@ -14,11 +14,14 @@ from ragstack.domain.models import (
     Chunk,
     Document,
     EvalRun,
+    Job,
     Principal,
     PrincipalType,
     Trace,
 )
 from ragstack.infrastructure.db.engine import embedding_table
+
+from .jobs import enqueue
 
 
 def _chunk(row: dict[str, Any]) -> Chunk:
@@ -72,11 +75,15 @@ class PostgresDocuments:
         grants: list[AccessGrant],
         chunks: list[Chunk],
         embeddings: list[list[float]],
+        next_job: Job | None = None,
     ) -> None:
         rows = _chunk_rows(chunks)
         vectors = list(zip((c.id for c in chunks), embeddings, strict=True))  # fails before any write
-        async with self.pool.connection() as conn:  # one connection = one transaction
-            await conn.execute(
+        # one connection = one transaction
+        async with self.pool.connection() as conn, conn.cursor() as cur:
+            # a second run of the same job replaces the first one instead of copying it
+            await cur.execute("DELETE FROM documents WHERE id = %s", (document.id,))
+            await cur.execute(
                 "INSERT INTO documents (id, tenant_id, source_name, media_type, metadata, created_at) VALUES (%s,%s,%s,%s,%s,%s)",
                 (
                     document.id,
@@ -88,22 +95,23 @@ class PostgresDocuments:
                 ),
             )
             for g in grants:
-                await conn.execute(
+                await cur.execute(
                     "INSERT INTO access_grants (document_id, principal_type, principal_id) VALUES (%s,%s,%s) ON CONFLICT DO NOTHING",
                     (document.id, g.principal_type.value, g.principal_id),
                 )
-            async with conn.cursor() as cur:
-                await cur.executemany(_INSERT_CHUNKS, rows)
-                # `models activate` locks chunks, so the insert above waits out a switch in progress and this
-                # sees its result. A process still on the old model must not save vectors the new one lacks.
-                await cur.execute(
-                    "SELECT 1 FROM embedding_models WHERE id = %s AND status = 'active'", (self.model_id,)
-                )
-                if await cur.fetchone() is None:
-                    raise EmbeddingModelSwitched()
-                await cur.executemany(
-                    f"INSERT INTO {self.embedding_table} (chunk_id, embedding) VALUES (%s,%s)", vectors
-                )
+            await cur.executemany(_INSERT_CHUNKS, rows)
+            # `models activate` locks chunks, so the insert above waits out a switch in progress and this
+            # sees its result. A process still on the old model must not save vectors the new one lacks.
+            await cur.execute(
+                "SELECT 1 FROM embedding_models WHERE id = %s AND status = 'active'", (self.model_id,)
+            )
+            if await cur.fetchone() is None:
+                raise EmbeddingModelSwitched()
+            await cur.executemany(
+                f"INSERT INTO {self.embedding_table} (chunk_id, embedding) VALUES (%s,%s)", vectors
+            )
+            if next_job is not None:  # searchable and queued for its graph in the same commit
+                await enqueue(cur, next_job)
 
     async def get(self, tenant_id: str, document_id: str) -> Document | None:
         async with self.pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
@@ -147,6 +155,11 @@ class PostgresChunks:
                 "SELECT * FROM chunks WHERE document_id=%s AND idx BETWEEN %s AND %s AND id<>%s ORDER BY idx",
                 (chunk.document_id, chunk.index - window, chunk.index + window, chunk.id),
             )
+            return [_chunk(r) for r in await cur.fetchall()]
+
+    async def by_document(self, document_id: str) -> list[Chunk]:
+        async with self.pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
+            await cur.execute("SELECT * FROM chunks WHERE document_id=%s ORDER BY idx", (document_id,))
             return [_chunk(r) for r in await cur.fetchall()]
 
     async def count(self, tenant_id: str) -> int:
