@@ -103,9 +103,14 @@ class IngestionPipeline:
             vectors += await self.embedder.embed_documents([c.indexed_text for c in batch])
         return PreparedDocument(document, grants, chunks, vectors)
 
-    async def save(self, prepared: PreparedDocument, next_job: Job | None = None) -> None:
+    async def save(
+        self,
+        prepared: PreparedDocument,
+        next_job: Job | None = None,
+        finished_job: Job | None = None,
+    ) -> None:
         await self.documents.add_with_chunks(
-            prepared.document, prepared.grants, prepared.chunks, prepared.vectors, next_job
+            prepared.document, prepared.grants, prepared.chunks, prepared.vectors, next_job, finished_job
         )
 
     async def ingest(
