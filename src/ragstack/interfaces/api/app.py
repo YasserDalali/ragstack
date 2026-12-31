@@ -22,10 +22,12 @@ def create_app(settings: Settings | None = None, container: Container | None = N
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         c = container or build_container(s)
         await c.start()
+        await c.start_workers()
         app.state.container = c
         try:
             yield
         finally:
+            await c.stop_workers()
             if container is None:
                 await c.stop()
 

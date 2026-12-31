@@ -45,8 +45,11 @@ def offline_settings(database_url: str, **overrides: object) -> Settings:
 
 
 @pytest.fixture
-async def container(database_url: str) -> AsyncIterator[Container]:
-    c = Container(offline_settings(database_url), RetrievalConfig(search={"final_k": 10, "rerank_top_n": 50}))  # type: ignore[arg-type]
+async def container(database_url: str, tmp_path) -> AsyncIterator[Container]:
+    c = Container(
+        offline_settings(database_url, spool_dir=str(tmp_path / "spool")),  # type: ignore[arg-type]
+        RetrievalConfig(search={"final_k": 10, "rerank_top_n": 50}),  # type: ignore[arg-type]
+    )
     await c.start()
     try:
         yield c

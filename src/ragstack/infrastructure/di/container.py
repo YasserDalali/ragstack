@@ -6,6 +6,7 @@ import logging
 from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
+from uuid import uuid4
 
 import yaml
 from psycopg_pool import AsyncConnectionPool
@@ -16,13 +17,17 @@ from ragstack.application.evaluation import EvalRunner
 from ragstack.application.evaluation.judge import Judge
 from ragstack.application.generation import EvidenceGrader, GroundedAnswerer
 from ragstack.application.ingestion import Contextualizer, GraphIndexer, IngestionPipeline, OpenIE
+from ragstack.application.jobs import GraphJob, IngestJob
 from ragstack.application.metering import MeteredLLM
 from ragstack.application.retrieval import GraphSearchIndex, QueryPlanner, RetrievalPipeline
 from ragstack.application.use_cases import Ask, IngestDocument, Search
+from ragstack.application.use_cases.ingest_document import grants_for
+from ragstack.domain.models import Job, Lane
 from ragstack.domain.ports import LLM, DocumentParser, Embedder, Reranker, SearchIndex
 from ragstack.infrastructure.config.settings import Settings
 from ragstack.infrastructure.db.engine import active_model_id, embedding_table, make_pool, migrate
 from ragstack.infrastructure.db.models import embedded_chunks
+from ragstack.infrastructure.queue import Handler, PostgresQueue, Workers
 from ragstack.infrastructure.repositories.graph import PostgresGraph
 from ragstack.infrastructure.repositories.postgres import (
     PostgresAccess,
@@ -49,6 +54,7 @@ class Container:
     config: RetrievalConfig = field(default_factory=RetrievalConfig)
     pool: AsyncConnectionPool | None = None
     model_id: int | None = None  # the active embedding model, set by start()
+    workers: Workers | None = None  # set by start_workers()
 
     async def start(self, check_model: bool = True) -> None:
         if self.pool is None:
@@ -79,6 +85,41 @@ class Container:
         if self.pool is not None:
             await self.pool.close()
 
+    async def start_workers(self) -> None:
+        lanes: dict[Lane, tuple[Handler, int]] = {"ingest": (self.ingest_job, self.settings.ingest_workers)}
+        if self.config.graph.enabled:
+            lanes["graph"] = (self.graph_job, self.settings.graph_workers)
+        self.workers = Workers(self._pool(), lanes)
+        await self.workers.start()
+
+    async def stop_workers(self) -> None:
+        if self.workers is not None:
+            await self.workers.stop()
+
+    async def enqueue_ingest(
+        self,
+        tenant_id: str,
+        source_name: str,
+        suffix: str,
+        body: bytes,
+        users: list[str],
+        groups: list[str],
+        everyone: bool,
+    ) -> Job:
+        job = Job(
+            lane="ingest",
+            tenant_id=tenant_id,
+            document_id=uuid4().hex,
+            source_name=source_name,
+            grants=grants_for(users, groups, everyone),
+        )
+        path = Path(self.settings.spool_dir) / f"{job.id}{suffix}"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(body)
+        job.path = str(path)
+        await self.jobs.add(job)
+        return job
+
     @property
     def embedding_table(self) -> str:
         assert self.model_id is not None, "call Container.start() first"
@@ -92,25 +133,17 @@ class Container:
     @cached_property
     def embedder(self) -> Embedder:
         s = self.settings
-        embedder: Embedder
         if s.embedder == "openai" and s.openai_api_key:
             from ragstack.infrastructure.embeddings.openai import OpenAiEmbedder
 
-            embedder = OpenAiEmbedder(s.openai_api_key, s.openai_embedding_model, s.embedding_dimension)
-        elif s.embedder == "fastembed":
+            return OpenAiEmbedder(s.openai_api_key, s.openai_embedding_model, s.embedding_dimension)
+        if s.embedder == "fastembed":
             from ragstack.infrastructure.embeddings.fastembed import FastembedEmbedder
 
-            embedder = FastembedEmbedder(s.fastembed_model)
-        else:
-            from ragstack.infrastructure.embeddings.hashing import HashingEmbedder
+            return FastembedEmbedder(s.fastembed_model)
+        from ragstack.infrastructure.embeddings.hashing import HashingEmbedder
 
-            if s.embedder not in {"hashing", "openai", "fastembed"}:
-                log.warning("unknown embedder %r, falling back to HashingEmbedder", s.embedder)
-            elif s.embedder != "hashing":
-                log.warning("no API key for embedder=%s, falling back to HashingEmbedder", s.embedder)
-            embedder = HashingEmbedder(s.embedding_dimension)
-        log.info("embedder: %s (requested %s, %d dims)", embedder.name, s.embedder, embedder.dimension)
-        return embedder
+        return HashingEmbedder(s.embedding_dimension)
 
     @cached_property
     def reranker(self) -> Reranker | None:
@@ -119,8 +152,6 @@ class Container:
             from ragstack.infrastructure.rerankers.cohere import CohereReranker
 
             return CohereReranker(s.cohere_api_key)
-        if s.reranker == "cohere":
-            log.warning("no API key for reranker=cohere, disabling reranking")
         if s.reranker == "fastembed":
             from ragstack.infrastructure.rerankers.fastembed import FastembedReranker
 
@@ -134,14 +165,11 @@ class Container:
                 from ragstack.infrastructure.llm.anthropic import AnthropicLLM
 
                 return LlmReranker(AnthropicLLM(s.anthropic_api_key, s.rerank_model))
-            log.warning("no API key for reranker=llm, using the main LLM")
             return LlmReranker(self.llm)
         if s.reranker == "lexical":
             from ragstack.infrastructure.rerankers.lexical import LexicalReranker
 
             return LexicalReranker()
-        if s.reranker != "none" and s.reranker not in {"cohere", "fastembed", "llm", "lexical"}:
-            log.warning("unknown reranker %r, no reranker in use", s.reranker)
         return None
 
     @cached_property
@@ -186,8 +214,6 @@ class Container:
             from ragstack.infrastructure.llm.anthropic import AnthropicLLM
 
             return AnthropicLLM(s.anthropic_api_key, s.judge_model)
-        if s.judge_model:
-            log.warning("no API key for judge_model=%s, using the main LLM", s.judge_model)
         return self.llm
 
     @cached_property
@@ -233,6 +259,10 @@ class Container:
     @cached_property
     def evals(self) -> PostgresEvals:
         return PostgresEvals(self._pool())
+
+    @cached_property
+    def jobs(self) -> PostgresQueue:
+        return PostgresQueue(self._pool())
 
     @cached_property
     def graph_store(self) -> PostgresGraph:
@@ -287,6 +317,14 @@ class Container:
     @cached_property
     def ingest_document(self) -> IngestDocument:
         return IngestDocument(self.ingestion)
+
+    @cached_property
+    def ingest_job(self) -> IngestJob:
+        return IngestJob(self.ingestion, self.config.graph.enabled)
+
+    @cached_property
+    def graph_job(self) -> GraphJob:
+        return GraphJob(self.chunks, self.graph_indexer)
 
     @cached_property
     def ask(self) -> Ask:

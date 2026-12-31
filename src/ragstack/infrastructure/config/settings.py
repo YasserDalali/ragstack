@@ -41,3 +41,10 @@ class Settings(BaseSettings):
     config_path: str | None = Field(default=None, description="YAML RetrievalConfig; defaults when unset")
     api_key: str | None = Field(default=None, description="Bearer token for the HTTP API when set")
     log_level: str = "INFO"
+
+    spool_dir: str = Field(
+        default=".data/spool", description="uploads wait here until their ingest job succeeds"
+    )
+    max_upload_bytes: int = Field(default=25 * 1024 * 1024, ge=1)
+    ingest_workers: int = Field(default=2, ge=1)
+    graph_workers: int = Field(default=2, ge=1)

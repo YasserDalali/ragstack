@@ -38,3 +38,7 @@ class EmbeddingModelSwitched(RagstackError):
 
 class GenerationFailed(RagstackError):
     pass
+
+
+class PermanentJobError(RagstackError):
+    """A job that cannot work however often it is tried: it goes straight to the dead letter queue."""
