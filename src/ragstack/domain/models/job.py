@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from typing import Literal
 from uuid import uuid4
 
@@ -19,6 +18,3 @@ class Job(BaseModel):
     source_name: str = ""
     path: str = ""
     grants: list[AccessGrant] = Field(default_factory=list)
-    attempts: int = 0
-    worker_id: str | None = None  # with `attempts`, names the claim that may still write to this job
-    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))

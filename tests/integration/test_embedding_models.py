@@ -71,7 +71,7 @@ async def test_upgrade_adopts_the_configured_model_and_moves_its_vectors(legacy_
         "0003_embedding_models.sql",
         "0004_chunk_embeddings.sql",
         "0005_graph.sql",
-        "0006_jobs.sql",
+        "procrastinate",
     ]
     name = await scalar(legacy_pool, "SELECT name FROM embedding_models WHERE status='active'")
     vec = await scalar(legacy_pool, "SELECT embedding::text FROM chunk_emb_1 WHERE chunk_id='c1'")

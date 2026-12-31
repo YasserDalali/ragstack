@@ -22,13 +22,13 @@ from ragstack.application.metering import MeteredLLM
 from ragstack.application.retrieval import GraphSearchIndex, QueryPlanner, RetrievalPipeline
 from ragstack.application.use_cases import Ask, IngestDocument, Search
 from ragstack.application.use_cases.ingest_document import grants_for
-from ragstack.domain.models import Job
+from ragstack.domain.models import Job, Lane
 from ragstack.domain.ports import LLM, DocumentParser, Embedder, Reranker, SearchIndex
 from ragstack.infrastructure.config.settings import Settings
 from ragstack.infrastructure.db.engine import active_model_id, embedding_table, make_pool, migrate
 from ragstack.infrastructure.db.models import embedded_chunks
+from ragstack.infrastructure.queue import Handler, PostgresQueue, Workers
 from ragstack.infrastructure.repositories.graph import PostgresGraph
-from ragstack.infrastructure.repositories.jobs import PostgresQueue
 from ragstack.infrastructure.repositories.postgres import (
     PostgresAccess,
     PostgresAudit,
@@ -37,7 +37,6 @@ from ragstack.infrastructure.repositories.postgres import (
     PostgresEvals,
 )
 from ragstack.infrastructure.repositories.search import PostgresHybridSearch
-from ragstack.infrastructure.runners.local import LocalRunner
 
 log = logging.getLogger(__name__)
 
@@ -55,6 +54,7 @@ class Container:
     config: RetrievalConfig = field(default_factory=RetrievalConfig)
     pool: AsyncConnectionPool | None = None
     model_id: int | None = None  # the active embedding model, set by start()
+    workers: Workers | None = None  # set by start_workers()
 
     async def start(self, check_model: bool = True) -> None:
         if self.pool is None:
@@ -86,12 +86,15 @@ class Container:
             await self.pool.close()
 
     async def start_workers(self) -> None:
-        self.runner.start("ingest", self.ingest_job, self.settings.ingest_workers)
+        lanes: dict[Lane, tuple[Handler, int]] = {"ingest": (self.ingest_job, self.settings.ingest_workers)}
         if self.config.graph.enabled:
-            self.runner.start("graph", self.graph_job, self.settings.graph_workers)
+            lanes["graph"] = (self.graph_job, self.settings.graph_workers)
+        self.workers = Workers(self._pool(), lanes)
+        await self.workers.start()
 
     async def stop_workers(self) -> None:
-        await self.runner.stop()
+        if self.workers is not None:
+            await self.workers.stop()
 
     async def enqueue_ingest(
         self,
@@ -260,10 +263,6 @@ class Container:
     @cached_property
     def jobs(self) -> PostgresQueue:
         return PostgresQueue(self._pool())
-
-    @cached_property
-    def runner(self) -> LocalRunner:
-        return LocalRunner(self.jobs)
 
     @cached_property
     def graph_store(self) -> PostgresGraph:

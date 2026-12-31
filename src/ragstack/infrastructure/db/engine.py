@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from pgvector.psycopg import register_vector_async
+from procrastinate.schema import SchemaManager
 from psycopg import AsyncConnection
 from psycopg_pool import AsyncConnectionPool
 
@@ -49,6 +50,10 @@ async def migrate(pool: AsyncConnectionPool, dimension: int, model: str) -> list
             await conn.execute(sql)  # type: ignore[arg-type,unused-ignore]
             await conn.execute("INSERT INTO schema_migrations (name) VALUES (%s)", (sql_file.name,))
             applied.append(sql_file.name)
+        if "procrastinate" not in done:  # the queue's own tables, shipped with the library
+            await conn.execute(SchemaManager.get_schema())
+            await conn.execute("INSERT INTO schema_migrations (name) VALUES ('procrastinate')")
+            applied.append("procrastinate")
         await conn.commit()
     return applied
 

@@ -107,10 +107,9 @@ class IngestionPipeline:
         self,
         prepared: PreparedDocument,
         next_job: Job | None = None,
-        finished_job: Job | None = None,
     ) -> None:
         await self.documents.add_with_chunks(
-            prepared.document, prepared.grants, prepared.chunks, prepared.vectors, next_job, finished_job
+            prepared.document, prepared.grants, prepared.chunks, prepared.vectors, next_job
         )
 
     async def ingest(
