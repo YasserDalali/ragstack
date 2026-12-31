@@ -42,3 +42,7 @@ class GenerationFailed(RagstackError):
 
 class PermanentJobError(RagstackError):
     """A job that cannot work however often it is tried: it goes straight to the dead letter queue."""
+
+
+class JobLost(RagstackError):
+    """Another claim took this job over, so this run must not record anything for it."""

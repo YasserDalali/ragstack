@@ -1,10 +1,18 @@
 import pytest
 
-from ragstack.domain.exceptions import PermanentJobError
+from ragstack.domain.exceptions import JobLost, PermanentJobError
 from ragstack.domain.models import Job
 from ragstack.infrastructure.repositories.jobs import PostgresQueue
 
 pytestmark = pytest.mark.integration
+
+
+@pytest.fixture(autouse=True)
+async def empty_lanes(container):
+    """`take` picks the oldest job of a lane, so jobs left by an earlier test must go first."""
+    async with container.pool.connection() as conn:
+        await conn.execute("DELETE FROM ingest_jobs")
+        await conn.execute("DELETE FROM graph_jobs")
 
 
 def a_job(**kw: object) -> Job:
@@ -71,8 +79,12 @@ async def test_an_upload_job_stores_its_document_once_however_often_it_runs(cont
     )
     assert (await state(container, job.id))[0] == "queued"
 
-    await container.ingest_job(job)
-    await container.ingest_job(job)
+    queue = PostgresQueue(container.pool, heartbeat_timeout=0, retry_cap=0, poll=0.01)
+    first = await queue.take("ingest")
+    await container.ingest_job(first)
+    async with container.pool.connection() as conn:  # as if the row was never marked, so it runs again
+        await conn.execute("UPDATE ingest_jobs SET status = 'queued' WHERE id = %s", (job.id,))
+    await container.ingest_job(await queue.take("ingest"))
 
     assert (await state(container, job.id))[0] == "succeeded"
     document = await container.documents.get(tenant, job.document_id)
@@ -87,7 +99,7 @@ async def test_an_ingest_queues_its_graph_job_in_the_same_transaction(container,
         tenant, path.name, path.suffix, path.read_bytes(), [], [], everyone=True
     )
 
-    await container.ingest_job(job)
+    await container.ingest_job(await PostgresQueue(container.pool, poll=0.01).take("ingest"))
 
     async with container.pool.connection() as conn:
         cur = await conn.execute(
@@ -95,3 +107,38 @@ async def test_an_ingest_queues_its_graph_job_in_the_same_transaction(container,
         )
         rows = await cur.fetchall()
     assert rows == [(job.document_id, "queued")]
+
+
+@pytest.mark.parametrize("same_process", [False, True])
+async def test_a_worker_that_lost_its_job_cannot_change_it(container, same_process):
+    queue = PostgresQueue(container.pool, heartbeat_timeout=0, retry_cap=0, poll=0.01)
+    other = queue if same_process else PostgresQueue(container.pool, heartbeat_timeout=0, retry_cap=0)
+    job = a_job()
+    await queue.add(job)
+
+    stale = await queue.take("ingest")
+    current = await other.take("ingest")
+
+    await queue.done(stale)
+    assert (await state(container, job.id)) == ("running", 2)
+    await queue.fail(stale, PermanentJobError("late"))
+    assert (await state(container, job.id)) == ("running", 2)
+
+    await other.done(current)
+    assert (await state(container, job.id)) == ("succeeded", 2)
+
+
+async def test_a_lost_job_saves_nothing(container, tenant, corpus_dir):
+    path = corpus_dir / "public" / "employee-handbook.md"
+    job = await container.enqueue_ingest(
+        tenant, path.name, path.suffix, path.read_bytes(), [], [], everyone=True
+    )
+    queue = PostgresQueue(container.pool, heartbeat_timeout=0, retry_cap=0, poll=0.01)
+    stale = await queue.take("ingest")
+    await queue.take("ingest")
+
+    with pytest.raises(JobLost):
+        await container.ingest_job(stale)
+
+    assert await container.documents.get(tenant, job.document_id) is None
+    assert (await state(container, job.id))[0] == "running"

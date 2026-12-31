@@ -11,7 +11,7 @@ from psycopg import AsyncCursor
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
-from ragstack.domain.exceptions import PermanentJobError
+from ragstack.domain.exceptions import JobLost, PermanentJobError
 from ragstack.domain.models import AccessGrant, Job, Lane, PrincipalType
 
 TABLES: dict[Lane, str] = {"ingest": "ingest_jobs", "graph": "graph_jobs"}
@@ -48,20 +48,23 @@ SET status = CASE WHEN attempts >= %(max_attempts)s THEN 'dead' ELSE 'queued' EN
 WHERE status = 'running' AND last_heartbeat < now() - make_interval(secs => %(timeout)s)
 """
 
+# a claim is one worker on one attempt: all tasks of a process share a worker id
+_OWNED = "id = %(id)s AND status = 'running' AND worker_id = %(worker)s AND attempts = %(attempts)s"
+
 _FAIL = """
 UPDATE {table}
 SET status = CASE WHEN %(permanent)s OR attempts >= %(max_attempts)s THEN 'dead' ELSE 'queued' END,
     run_after = now() + make_interval(secs => LEAST(power(2, attempts), %(retry_cap)s)),
     worker_id = NULL, error = %(error)s, updated_at = now()
-WHERE id = %(id)s
+WHERE {owned}
 """
 
 _DONE = """
-UPDATE {table} SET status = 'succeeded', worker_id = NULL, updated_at = now() WHERE id = %(id)s
+UPDATE {table} SET status = 'succeeded', worker_id = NULL, updated_at = now() WHERE {owned}
 """
 
 _HEARTBEAT = """
-UPDATE {table} SET last_heartbeat = now() WHERE id = %(id)s AND worker_id = %(worker)s
+UPDATE {table} SET last_heartbeat = now() WHERE {owned}
 """
 
 
@@ -73,7 +76,13 @@ def _grants(grants: list[AccessGrant]) -> str:
 
 async def finish(cur: AsyncCursor[Any], job: Job) -> None:
     """Marks a job succeeded inside the caller's transaction, so its work and its state land together."""
-    await cur.execute(_DONE.format(table=TABLES[job.lane]), {"id": job.id})
+    await cur.execute(_DONE.format(table=TABLES[job.lane], owned=_OWNED), _claim(job))
+    if cur.rowcount != 1:
+        raise JobLost(f"{job.id}: another claim took this job over, so its work is rolled back")
+
+
+def _claim(job: Job) -> dict[str, Any]:
+    return {"id": job.id, "worker": job.worker_id, "attempts": job.attempts}
 
 
 async def enqueue(cur: AsyncCursor[Any], job: Job) -> None:
@@ -108,6 +117,7 @@ def _job(lane: Lane, row: dict[str, Any]) -> Job:
             for g in row["grants"] or []
         ],
         attempts=row["attempts"],
+        worker_id=row["worker_id"],
         created_at=row["created_at"],
     )
 
@@ -152,21 +162,18 @@ class PostgresQueue:
 
     async def heartbeat(self, job: Job) -> None:
         async with self.pool.connection() as conn:
-            await conn.execute(
-                _HEARTBEAT.format(table=TABLES[job.lane]),
-                {"id": job.id, "worker": self.worker_id},
-            )
+            await conn.execute(_HEARTBEAT.format(table=TABLES[job.lane], owned=_OWNED), _claim(job))
 
     async def done(self, job: Job) -> None:
         async with self.pool.connection() as conn:
-            await conn.execute(_DONE.format(table=TABLES[job.lane]), {"id": job.id})
+            await conn.execute(_DONE.format(table=TABLES[job.lane], owned=_OWNED), _claim(job))
 
     async def fail(self, job: Job, error: BaseException) -> None:
         async with self.pool.connection() as conn:
             await conn.execute(
-                _FAIL.format(table=TABLES[job.lane]),
+                _FAIL.format(table=TABLES[job.lane], owned=_OWNED),
                 {
-                    "id": job.id,
+                    **_claim(job),
                     "error": f"{type(error).__name__}: {error}"[:1000],
                     "permanent": isinstance(error, PermanentJobError),
                     "max_attempts": self.max_attempts,
